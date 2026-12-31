@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env*
+.DS_Store
+build/
+dist/
+outputs/
+*.app/
+*.dmg
+tv.json
+*.jsonl
+
+# Swift native build output
+.build/
+.swiftpm/
+.native-dist/
