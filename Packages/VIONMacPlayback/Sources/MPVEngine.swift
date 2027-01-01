@@ -29,7 +29,8 @@ import VIONPlayerKit
     public func load(_ channel:Channel){retry?.cancel();generation+=1;retryCount=0;status=nil;self.channel=channel;loadCurrent()}
     private func loadCurrent(){guard let h=handle,let c=channel,!c.url.isEmpty else{state = .failed;failure="No playable source";return}
         state = .loading;failure=nil;diagnostics=PlaybackDiagnostics()
-        let agent=c.headers["User-Agent"] ?? "",ref=c.headers["Referer"] ?? "",origin=c.headers["Origin"] ?? ""
+        let headers=PlaylistParser.safeHeaders(c.headers)
+        let agent=headers["User-Agent"] ?? "",ref=headers["Referer"] ?? "",origin=headers["Origin"] ?? ""
         if vion_mpv_load(h,c.url,agent,ref,origin)<0{state = .failed;failure="Unable to load stream"}
     }
     public func togglePause(){guard let h=handle else{return};_ = vion_mpv_command(h,"cycle","pause",nil)}

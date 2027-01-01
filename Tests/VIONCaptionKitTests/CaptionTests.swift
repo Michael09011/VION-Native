@@ -25,3 +25,16 @@ struct CaptionTests {
         let n=await p.snapshot();#expect(n.map(\.original) == ["3","4"])
     }
 }
+
+#if os(macOS)
+@preconcurrency import Speech
+
+struct AuthorizationCallbackTests {
+    @MainActor @Test func testAuthorizationCallbackOffMainQueue() async {
+        let status = await AppleCaptionController.speechAuthorization { callback in
+            DispatchQueue.global(qos: .default).async { callback(.denied) }
+        }
+        #expect(status == .denied)
+    }
+}
+#endif

@@ -101,6 +101,10 @@ import VIONMacPlayback
     @Published var renameID: String? = nil
     @Published var renameName: String = ""
     @Published var deleteID: String? = nil
+    @Published var headerChannelID: String? = nil
+    @Published var headerUA = ""
+    @Published var headerReferer = ""
+    @Published var headerOrigin = ""
 }
 struct RootView:View {
     @ObservedObject var m:VIONModel;@ObservedObject var engine:MPVEngine;@ObservedObject var captions:AppleCaptionController
@@ -117,6 +121,16 @@ struct RootView:View {
     private var renameID: String? { get { ui.renameID } nonmutating set { ui.renameID = newValue } }
     private var renameName: String { get { ui.renameName } nonmutating set { ui.renameName = newValue } }
     private var deleteID: String? { get { ui.deleteID } nonmutating set { ui.deleteID = newValue } }
+    private func editHeaders(_ c: Channel) {
+        ui.headerUA=c.headers["User-Agent"] ?? "";ui.headerReferer=c.headers["Referer"] ?? "";ui.headerOrigin=c.headers["Origin"] ?? "";ui.headerChannelID=c.id
+    }
+    private func saveHeaders() {
+        guard let id=ui.headerChannelID else{return}
+        let entered=["User-Agent":ui.headerUA,"Referer":ui.headerReferer,"Origin":ui.headerOrigin].filter{ !$0.value.isEmpty }
+        let safe=PlaylistParser.safeHeaders(entered)
+        guard safe.count==entered.count else{m.error=l.t("headerInvalid");return}
+        m.library.changeChannel(id){$0.headers=safe};m.save();ui.headerChannelID=nil
+    }
     private var l:L10n{m.l}
     var body:some View{
         HStack(spacing:0){
@@ -127,6 +141,16 @@ struct RootView:View {
         .animation(.easeInOut(duration:0.18),value:left).animation(.easeInOut(duration:0.18),value:right)
         .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
         .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
+        .sheet(isPresented:Binding(get:{ui.headerChannelID != nil},set:{if !$0{ui.headerChannelID=nil}})) {
+            VStack(alignment:.leading,spacing:14) {
+                Text(l.t("headerSettings")).font(.title2.bold())
+                Text(l.t("headerHelp")).foregroundStyle(VIONTheme.muted)
+                TextField("User-Agent",text:$ui.headerUA)
+                TextField("Referer",text:$ui.headerReferer)
+                TextField("Origin",text:$ui.headerOrigin)
+                HStack { Spacer(); Button(l.t("cancel")){ui.headerChannelID=nil};Button(l.t("save")){saveHeaders()}.buttonStyle(.borderedProminent) }
+            }.padding(26).frame(width:480)
+        }
         .alert("VION",isPresented:Binding(get:{m.error != nil},set:{if !$0{m.error=nil}})){Button("OK"){m.error=nil}} message:{Text(m.error ?? "")}
         .alert(l.t("rename"),isPresented:Binding(get:{renameID != nil},set:{if !$0{renameID=nil}})){TextField(l.t("name"),text:$ui.renameName);Button(l.t("save")){if let id=renameID,let i=m.library.playlists.firstIndex(where:{$0.id==id}),!renameName.isEmpty{m.library.playlists[i].name=renameName;m.save()};renameID=nil};Button(l.t("cancel"),role:.cancel){renameID=nil}}
         .confirmationDialog(l.t("remove"),isPresented:Binding(get:{deleteID != nil},set:{if !$0{deleteID=nil}})){Button(l.t("remove"),role:.destructive){if let id=deleteID{m.library.playlists.removeAll{$0.id==id};if m.sourceID==id{m.sourceID=nil};m.save()};deleteID=nil};Button(l.t("cancel"),role:.cancel){deleteID=nil}}
@@ -145,7 +169,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.1 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.2 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -178,7 +202,10 @@ struct RootView:View {
                             Button{m.play(c)}label:{Label(l.t("watch"),systemImage:"play.fill").padding(.horizontal,14).padding(.vertical,5)}.buttonStyle(.borderedProminent).tint(VIONTheme.accent)
                         };Spacer();Logo(ch:c,size:125)
                     }.frame(maxWidth:.infinity,minHeight:180,alignment:.leading).padding(12).background(LinearGradient(colors:[VIONTheme.card,VIONTheme.accent2.opacity(0.25)],startPoint:.leading,endPoint:.trailing),in:RoundedRectangle(cornerRadius:14))
-                }else{VStack(alignment:.leading,spacing:15){Text("Watch beyond.").font(.largeTitle.bold());Text(l.t("empty")).foregroundStyle(VIONTheme.muted);Button(l.t("add")){importEPG=false;importFile=true}.buttonStyle(.borderedProminent).tint(VIONTheme.accent)}.frame(maxWidth:.infinity,minHeight:180,alignment:.leading).padding(22)}
+                }else{VStack(alignment:.leading,spacing:15){Text("Watch beyond.").font(.largeTitle.bold());Text(l.t("empty")).foregroundStyle(VIONTheme.muted);Menu(l.t("add")) {
+                                Button(l.t("addURL")) { importEPG=false; direct=false; urlSheet=true }
+                                Button(l.t("addFile")) { importEPG=false; importFile=true }
+                            }.menuStyle(.borderedButton).tint(VIONTheme.accent)}.frame(maxWidth:.infinity,minHeight:180,alignment:.leading).padding(22)}
             }
             section(l.t("recent"),rows:Array(m.library.recent.prefix(8)))
             section(l.t("favorites"),rows:Array(m.library.favorites.prefix(12)))
@@ -188,7 +215,7 @@ struct RootView:View {
     private func section(_ title:String,rows:[Channel])->some View{VStack(alignment:.leading,spacing:10){Text(title).font(.title3.bold());if rows.isEmpty{Text("—").foregroundStyle(VIONTheme.muted)}else{LazyVGrid(columns:[GridItem(.adaptive(minimum:125),spacing:10)],spacing:10){ForEach(rows){card($0)}}}}}
     private func channelGrid(_ rows:[Channel])->some View{ScrollView{if rows.isEmpty{Text(l.t("empty")).foregroundStyle(VIONTheme.muted).padding(40)}else{LazyVGrid(columns:[GridItem(.adaptive(minimum:150),spacing:12)],spacing:12){ForEach(rows){card($0)}}.padding(16)}}}
     private func card(_ c:Channel)->some View{
-        Button{m.play(c)}label:{VIONCard{VStack(alignment:.leading,spacing:8){Logo(ch:c,size:72).frame(maxWidth:.infinity);Text(c.name).font(.subheadline.weight(.semibold)).lineLimit(1);if let p=m.now(c){Text(p.title(language:m.library.language)).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1);ProgressView(value:p.progress(at:Date())).tint(VIONTheme.accent)}else{Text(c.category.isEmpty ? l.t("noEPG"):c.category).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1)}}.frame(maxWidth:.infinity,alignment:.leading)}}.buttonStyle(.plain).contextMenu{Button(l.t("favorites")){m.favorite(c)}}
+        Button{m.play(c)}label:{VIONCard{VStack(alignment:.leading,spacing:8){Logo(ch:c,size:72).frame(maxWidth:.infinity);Text(c.name).font(.subheadline.weight(.semibold)).lineLimit(1);if let p=m.now(c){Text(p.title(language:m.library.language)).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1);ProgressView(value:p.progress(at:Date())).tint(VIONTheme.accent)}else{Text(c.category.isEmpty ? l.t("noEPG"):c.category).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1)}}.frame(maxWidth:.infinity,alignment:.leading)}}.buttonStyle(.plain).contextMenu{Button(l.t("favorites")){m.favorite(c)};Button(l.t("headerSettings")){editHeaders(c)}}
     }
     private var live:some View{
         ZStack(alignment:.bottom){Color.black
@@ -209,7 +236,7 @@ struct RootView:View {
                 Picker(l.t("category"),selection:$m.category){Text(l.t("any")).tag("");ForEach(Array(Set(m.library.channels.map(\.category).filter{ !$0.isEmpty })).sorted(),id:\.self){Text($0).tag($0)}}.labelsHidden()
                 Picker(l.t("country"),selection:$m.country){Text(l.t("any")).tag("");ForEach(Array(Set(m.library.channels.map(\.country).filter{ !$0.isEmpty })).sorted(),id:\.self){Text($0).tag($0)}}.labelsHidden()
             }
-            ScrollView{LazyVStack(spacing:4){ForEach(m.filtered){c in Button{m.play(c)}label:{HStack(spacing:9){Logo(ch:c,size:37);VStack(alignment:.leading){Text(c.name).lineLimit(1);Text(m.now(c)?.title(language:m.library.language) ?? c.country).font(.caption2).foregroundStyle(VIONTheme.muted).lineLimit(1)};Spacer();if engine.channel?.id==c.id{Image(systemName:engine.state == .playing ? "play.fill":"circle").foregroundStyle(engine.state == .playing ? VIONTheme.normal:VIONTheme.muted)}}.padding(7).background(engine.channel?.id==c.id ? VIONTheme.accent2.opacity(0.40):Color.clear,in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain).contextMenu{Button(l.t("favorites")){m.favorite(c)}}}}}
+            ScrollView{LazyVStack(spacing:4){ForEach(m.filtered){c in Button{m.play(c)}label:{HStack(spacing:9){Logo(ch:c,size:37);VStack(alignment:.leading){Text(c.name).lineLimit(1);Text(m.now(c)?.title(language:m.library.language) ?? c.country).font(.caption2).foregroundStyle(VIONTheme.muted).lineLimit(1)};Spacer();if engine.channel?.id==c.id{Image(systemName:engine.state == .playing ? "play.fill":"circle").foregroundStyle(engine.state == .playing ? VIONTheme.normal:VIONTheme.muted)}}.padding(7).background(engine.channel?.id==c.id ? VIONTheme.accent2.opacity(0.40):Color.clear,in:RoundedRectangle(cornerRadius:8))}.buttonStyle(.plain).contextMenu{Button(l.t("favorites")){m.favorite(c)};Button(l.t("headerSettings")){editHeaders(c)}}}}}
             Text("\(m.filtered.count) "+l.t("channelList")).font(.caption).foregroundStyle(VIONTheme.muted)
             };Spacer(minLength:0)
         }}.frame(maxHeight:.infinity)

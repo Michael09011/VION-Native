@@ -62,7 +62,7 @@ private struct PCM: @unchecked Sendable {let buffer:AVAudioPCMBuffer;let time:Do
         try checked(AudioObjectGetPropertyData(tap,&a,0,nil,&size,&asbd))
         guard let format=AVAudioFormat(streamDescription:&asbd) else{throw AppleCaptionError.noFormat}
         let sink=output
-        try checked(AudioDeviceCreateIOProcIDWithBlock(&proc,aggregate,queue){_,buffers,stamp,_,_ in
+        try checked(AudioDeviceCreateIOProcIDWithBlock(&proc,aggregate,queue){ @Sendable _,buffers,stamp,_,_ in
             guard let aliased=AVAudioPCMBuffer(pcmFormat:format,bufferListNoCopy:buffers),let copy=aliased.vionOwnedCopy() else{return}
             let input=stamp.pointee
             let time=input.mFlags.contains(.hostTimeValid) ? AVAudioTime.seconds(forHostTime:input.mHostTime):ProcessInfo.processInfo.systemUptime
@@ -70,7 +70,7 @@ private struct PCM: @unchecked Sendable {let buffer:AVAudioPCMBuffer;let time:Do
         })
         guard let proc else{throw AppleCaptionError.noFormat};try checked(AudioDeviceStart(aggregate,proc))
         var key=address(kAudioHardwarePropertyDefaultOutputDevice)
-        let block:AudioObjectPropertyListenerBlock={_,_ in sink.finish();onFailure()}
+        let block:AudioObjectPropertyListenerBlock={ @Sendable _,_ in sink.finish();onFailure()}
         if AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject),&key,DispatchQueue.main,block)==noErr{listener=block}
     }
     func stop(){
@@ -142,10 +142,16 @@ public actor AppleContextRefiner:CaptionRefiner {
         let t=SpeechTranscriber(locale:supported,preset:.timeIndexedProgressiveTranscription)
         if let request=try await AssetInventory.assetInstallationRequest(supporting:[t]){try await request.downloadAndInstall()}
     }
+    // TCC invokes the callback on a background queue. Do not inherit MainActor isolation.
+    nonisolated static func speechAuthorization(using request: @Sendable (@escaping @Sendable (SFSpeechRecognizerAuthorizationStatus) -> Void) -> Void = { callback in SFSpeechRecognizer.requestAuthorization(callback) }) async -> SFSpeechRecognizerAuthorizationStatus {
+        await withCheckedContinuation { continuation in
+            request { @Sendable result in continuation.resume(returning: result) }
+        }
+    }
     public func start(source:String,target:String,correct:Bool)async {
         await stop();let token=await pipeline.switchChannel();generation=token
         do{
-            let authorization=await withCheckedContinuation{continuation in SFSpeechRecognizer.requestAuthorization{continuation.resume(returning:$0)}}
+            let authorization=await Self.speechAuthorization()
             guard !Task.isCancelled,token==generation else{return}
             guard authorization == .authorized else{throw AppleCaptionError.notAuthorized}
             guard SpeechTranscriber.isAvailable,let locale=await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:source)) else{throw AppleCaptionError.noSpeech}

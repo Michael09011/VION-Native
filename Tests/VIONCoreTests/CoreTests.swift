@@ -10,6 +10,24 @@ struct CoreTests {
         let p=try PlaylistParser.parse(Data(#"{"categories":[{"id":2,"name":"News"}],"data":{"channels":[{"id":1,"name":"C","stream_url":"https://example.invalid/x","category_id":2,"tvg_id":"c","headers":{"cookie":"blocked","referer":"https://example.invalid/"}}]}}"#.utf8),name:"S")
         #expect(p.channels[0].category == "News");#expect(p.channels[0].headers["Cookie"] == nil);#expect(p.channels[0].headers["Referer"] == "https://example.invalid/")
     }
+    @Test func testHeaderFormsAndIsolation() throws {
+        let data = Data("""
+        #EXTM3U
+        #EXTINF:-1 http-user-agent="attribute-agent",First
+        #EXTVLCOPT:http-user-agent=vlc-agent
+        #EXTHTTP:{"User-Agent":"json-agent","referer":"https://example.invalid/watch","Authorization":"reject"}
+        #KODIPROP:inputstream.adaptive.manifest_headers=Origin=https%3A%2F%2Fexample.invalid
+        https://example.invalid/one.m3u8|User-Agent=pipe%20agent
+        #EXTINF:-1,Second
+        https://example.invalid/two.m3u8
+        """.utf8)
+        let list=try PlaylistParser.parse(data,name:"Synthetic")
+        #expect(list.channels[0].headers == ["User-Agent":"pipe agent","Referer":"https://example.invalid/watch","Origin":"https://example.invalid"])
+        #expect(list.channels[1].headers.isEmpty)
+        let json=Data(#"[{"title":"JSON","url":"https://example.invalid/one","http_headers":{"user_agent":"base","Origin":"https://example.invalid"},"userAgent":"override","http_referrer":"https://example.invalid/watch","cookie":"reject"}]"#.utf8)
+        let parsed=try PlaylistParser.parse(json,name:"JSON")
+        #expect(parsed.channels[0].headers == ["User-Agent":"override","Referer":"https://example.invalid/watch","Origin":"https://example.invalid"])
+    }
     @Test func testHLS()throws{
         let input=Data("#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts".utf8)
         #expect(throws: (any Error).self) { _ = try PlaylistParser.parse(input,name:"HLS") }

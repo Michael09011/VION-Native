@@ -10,10 +10,11 @@ public enum PlaylistParser {
         return u.absoluteString
     }
     static func str(_ x:Any?)->String { if let s=x as? String {return s.trimmingCharacters(in:.whitespacesAndNewlines)}; if let n=x as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(){return n.stringValue};return "" }
-    static let headerKeys=["user-agent":"User-Agent","http-user-agent":"User-Agent","referer":"Referer","referrer":"Referer","http-referrer":"Referer","http-referer":"Referer","origin":"Origin","http-origin":"Origin"]
+    static let headerKeys=["user-agent":"User-Agent","http-user-agent":"User-Agent","user_agent":"User-Agent","useragent":"User-Agent","http_user_agent":"User-Agent","referer":"Referer","referrer":"Referer","http-referrer":"Referer","http-referer":"Referer","http_referer":"Referer","http_referrer":"Referer","origin":"Origin","http-origin":"Origin","http_origin":"Origin"]
     public static func safeHeaders(_ raw:[String:Any])->[String:String] {
         var out:[String:String]=[:]
-        for (k,v) in raw {
+        for k in raw.keys.sorted() {
+            let v=raw[k]
             guard let key=headerKeys[k.lowercased()],let val=v as? String,!val.isEmpty,val.utf8.count<=2048,val.utf8.allSatisfy({$0>=32 && $0<127}) else{continue}
             if key != "User-Agent" {
                 guard !address(val,webOnly:true).isEmpty,let u=URLComponents(string:val),u.user==nil,u.password==nil else{continue}
@@ -59,10 +60,10 @@ public enum PlaylistParser {
             var aliases=(row["channels"] as? [Any] ?? []).map(str).filter{ !$0.isEmpty }
             if let quality=row["quality"] as? [String:Any]{for value in quality.values{aliases += ((value as? [Any]) ?? [value]).map(str).filter{ !$0.isEmpty }}}
             guard !url.isEmpty || (!name.isEmpty && raw.isEmpty && (!aliases.isEmpty || row["number"] != nil || row["epg"] != nil)) else {return nil}
-            var h=row["headers"] as? [String:Any] ?? [:];for k in ["user-agent","referer","origin"]{if let v=row[k]{h[k]=v}}
+            var h=safeHeaders(row["headers"] as? [String:Any] ?? row["http_headers"] as? [String:Any] ?? row["httpHeaders"] as? [String:Any] ?? [:]);h.merge(safeHeaders(row)){_,new in new}
             let id=first(row,["id"]);let category=str(row["category_id"])
             let firstCategory=first(row,["category","group"])
-            return Channel(id:id.isEmpty ? (url.isEmpty ? name:url):id,name:name.isEmpty ? "Unnamed":name,url:url,logo:address(first(row,["logo","tvg_logo","icon"]),base:base,webOnly:true),category:cats[category] ?? (firstCategory.isEmpty ? category:firstCategory),country:str(row["country"]),description:str(row["description"]),streamType:first(row,["stream_type","streamType"]).lowercased(),epgID:first(row,["epg_id","epg"]),tvgID:first(row,["tvg_id","tvgId"]),isLive:(row["live"] as? Bool) != false,featured:(row["featured"] as? Bool)==true,headers:safeHeaders(h).merging(uh){_,new in new},aliases:aliases)
+            return Channel(id:id.isEmpty ? (url.isEmpty ? name:url):id,name:name.isEmpty ? "Unnamed":name,url:url,logo:address(first(row,["logo","tvg_logo","icon"]),base:base,webOnly:true),category:cats[category] ?? (firstCategory.isEmpty ? category:firstCategory),country:str(row["country"]),description:str(row["description"]),streamType:first(row,["stream_type","streamType"]).lowercased(),epgID:first(row,["epg_id","epg"]),tvgID:first(row,["tvg_id","tvgId"]),isLive:(row["live"] as? Bool) != false,featured:(row["featured"] as? Bool)==true,headers:h.merging(uh){_,new in new},aliases:aliases)
         };return(result,rows.count)
     }
     static func parseM3U(_ text:String,base:URL?)throws->([Channel],Int){
@@ -83,14 +84,19 @@ public enum PlaylistParser {
                     guard let k=Range(m.range(at:1),in:header) else{continue};let v=Range(m.range(at:2),in:header) ?? Range(m.range(at:3),in:header);attrs[String(header[k]).lowercased()]=v.map{String(header[$0])} ?? ""
                 }
             } else if upper.hasPrefix("#EXTVLCOPT:") {
-                let p=line.dropFirst(11).split(separator:"=",maxSplits:1).map(String.init);if p.count==2{hints[p[0]]=p[1]}
+                let p=line.dropFirst(11).split(separator:"=",maxSplits:1).map(String.init);if p.count==2{hints.merge(safeHeaders([p[0]:p[1]])){_,new in new}}
+            } else if upper.hasPrefix("#EXTHTTP:") {
+                if let data=String(line.dropFirst(9)).data(using:.utf8),data.count<=8192,
+                   let raw=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {
+                    hints.merge(safeHeaders(raw)){_,new in new}
+                }
             } else if upper.hasPrefix("#KODIPROP:") {
-                let p=line.dropFirst(10).split(separator:"=",maxSplits:1).map(String.init);if p.count==2,p[0].lowercased()=="inputstream.adaptive.stream_headers"{for(k,v) in stream("https://example.invalid/|"+p[1]).1{hints[k]=v}}
+                let p=line.dropFirst(10).split(separator:"=",maxSplits:1).map(String.init);if p.count==2,["inputstream.adaptive.stream_headers","inputstream.adaptive.manifest_headers"].contains(p[0].lowercased()){for(k,v) in stream("https://example.invalid/|"+p[1]).1{hints[k]=v}}
             } else if upper.hasPrefix("#EXTGRP:"){attrs["group-title"]=String(line.dropFirst(8))}
             else if !line.hasPrefix("#"){
                 total+=1;let (u,uh)=stream(line);let url=address(u,base:base)
                 if !url.isEmpty {let tvg=str(attrs["tvg-name"]);let title=name.isEmpty ? (tvg.isEmpty ? URL(string:url)?.host ?? "Unnamed":tvg):name
-                    rows.append(Channel(id:url,name:title,url:url,logo:address(str(attrs["tvg-logo"]),base:base,webOnly:true),category:str(attrs["group-title"] ?? attrs["group"]),country:str(attrs["tvg-country"]),tvgID:str(attrs["tvg-id"] ?? attrs["tvgid"]),headers:safeHeaders(attrs.merging(hints){_,new in new}).merging(uh){_,new in new},aliases:tvg.isEmpty ? []:[tvg]))
+                    rows.append(Channel(id:url,name:title,url:url,logo:address(str(attrs["tvg-logo"]),base:base,webOnly:true),category:str(attrs["group-title"] ?? attrs["group"]),country:str(attrs["tvg-country"]),tvgID:str(attrs["tvg-id"] ?? attrs["tvgid"]),headers:safeHeaders(attrs).merging(safeHeaders(hints)){_,new in new}.merging(uh){_,new in new},aliases:tvg.isEmpty ? []:[tvg]))
                 };attrs=[:];hints=[:];name=""
             }
         };return(rows,total)

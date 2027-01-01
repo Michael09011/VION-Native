@@ -27,3 +27,9 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 - Release executable 2,318,728 bytes; 50 bundled dylibs; app approximately 66 MB on disk; DMG 31,050,272 bytes. Public SHA-256: `60e36e8b94fa780bb7284abd568b90395ae933c18a1881982d82638edf965faf`.
 - macOS 27.2 Homebrew build warns about linking newer libmpv than source minimum 26.0; this local artifact is for owner's macOS 27.2, not confirmed 26.x compatible.
 - Launch RSS 119,616 KiB and CPU 1.3% at one sample; not playback benchmarks. User data untouched, separate app. Real IPTV playback/decoder/AI caption and compatibility remain unverified. No public distribution, no Actions.
+
+## alpha.2 hotfix — 2027-01-01
+- Owner confirmed video playback on alpha.1; crash report identified Swift executor assertion in Speech/TCC authorization callback. Fixed the callback isolation and added a simulated background authorization regression test. Actual speech authorization/audio tap/transcription on real broadcast still unverified.
+- URL/file choice in home playlist menu; channel context menu offers validated User-Agent, Referer, Origin; saved credentials remain in Keychain; cookie/authorization not accepted.
+- 22 Mac Swift Testing cases passed: Core 11, EPG 4, Player 2, Caption 5. `scripts/test-mpv-headers.sh` passed initial and repeat trials using synthetic loopback HLS, manifest and segment headers matched, subsequent channel did not inherit prior headers.
+- macOS 27.2 ARM64 DMG verified, SHA-256 `7e9e3725eb607bdf39816ee918165d6d14156bb563c155312d0eb7e59f53f8af`; user-local install and process launch verified. New UI menu and real caption/translation need user retest. No user private streams or logs in source.
