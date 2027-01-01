@@ -41,3 +41,5 @@ Linux exact-commit core test; ARM64 Release packaging/QA GUI; physical codec/fal
 ## Final cross-platform correction (00:58 KST)
 - Linux exact 4eb3191 initially returned 67 passed, 1 failed, 1 intentionally skipped. Failure was SHA-256 manifest CRLF handling: Linux Swift Foundation did not split the CRLF grapheme using String.components(separatedBy:"\n"). Corrected by splitting UTF-8 on ASCII LF and stripping one terminal CR; retained strict SHA/filename/duplicates validation.
 - Linux corrected source: **68 passed, 0 failed, 1 skipped** (real local profile is Mac-only, never copied to Linux), 6/6 updater tests; 10,000-channel merge 2.088s; loopback failures retained prior data. macOS corrected source: **73/73** including actual Apple translations, actual existing-profile roundtrip, and strict LF/CRLF manifests. No other functionality changed.
+
+Final corrected local DMG: 32708851 bytes; SHA-256 `22b25670fce58718186a5fd97572830b1895e06857746e900aa759a98be92408`. Verified hdiutil and read-only mount, deep ad-hoc signature and ARM64. Previous candidate checksum superseded; not publicly distributed or installed.
