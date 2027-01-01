@@ -159,8 +159,8 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
             request { @Sendable result in continuation.resume(returning: result) }
         }
     }
-    public func start(source:String,target:String,correct:Bool)async {
-        await stop();let token=await pipeline.switchChannel();generation=token;runtimeState = .preparing;status="Preparing on-device speech"
+    public func start(source:String,target:String,correct:Bool,grouped:Bool=true)async {
+        await stop();await pipeline.configureGrouping(grouped ? CaptionGrouping() : nil);let token=await pipeline.switchChannel();generation=token;runtimeState = .preparing;status="Preparing on-device speech"
         do{
             guard SpeechTranscriber.isAvailable,let locale=await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:source)) else{throw AppleCaptionError.noSpeech}
             guard await SpeechTranscriber.installedLocales.contains(where:{$0.identifier(.bcp47)==locale.identifier(.bcp47)}) else{throw AppleCaptionError.noAsset}

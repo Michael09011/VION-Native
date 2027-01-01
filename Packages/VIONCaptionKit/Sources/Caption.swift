@@ -32,6 +32,24 @@ public enum CaptionExport {
 }
 public protocol CaptionTranslator:Sendable {func translate(_ text:String,source:String,target:String) async throws -> String}
 public protocol CaptionRefiner:Sendable {func refine(_ text:String) async throws -> String}
+/// Experimental real-time grouping. Delay is bounded from the first final result.
+public struct CaptionGrouping: Sendable {
+    public let maxWait:Duration
+    public let minSentenceCharacters:Int
+    public init(maxWait:Duration = .milliseconds(1500),minSentenceCharacters:Int=10){
+        self.maxWait=maxWait;self.minSentenceCharacters=max(1,minSentenceCharacters)
+    }
+    func sentenceComplete(_ cue:CaptionCue)->Bool {
+        cue.original.count>=minSentenceCharacters && cue.original.last.map{"。！？.!?…".contains($0)} == true
+    }
+    func join(_ a:CaptionCue,_ b:CaptionCue,source:String)->CaptionCue {
+        let separator=source.lowercased().hasPrefix("ja") ? "" : " "
+        return .init(id:a.id,start:a.start,end:max(a.end,b.end),original:a.original+separator+b.original,final:true)
+    }
+    func canJoin(_ a:CaptionCue,_ b:CaptionCue)->Bool{
+        b.start>=a.end-0.08 && b.start-a.end<=0.65 && b.end-a.start<=4.5 && a.original.count+b.original.count<=140
+    }
+}
 public actor CaptionPipeline {
     private(set) public var generation:UInt64=0
     private var cues:[CaptionCue]=[]
@@ -39,14 +57,61 @@ public actor CaptionPipeline {
     private var jobs:[UUID:Task<Void,Never>]=[:]
     private var translatedCount=0,translationFailureCount=0,missingModelCount=0
     private let maxCues:Int,maxPending:Int
-    public init(maxCues:Int=1500,maxPending:Int=4){self.maxCues=max(1,maxCues);self.maxPending=max(1,maxPending)}
-    @discardableResult public func switchChannel()->UInt64{generation &+= 1;for job in jobs.values{job.cancel()};jobs.removeAll();cues.removeAll();draft=nil;translatedCount=0;translationFailureCount=0;missingModelCount=0;return generation}
-    public func snapshot()->[CaptionCue]{cues+(draft.map{[$0]} ?? [])}
-    public func translationStats()->CaptionTranslationStats{.init(completed:translatedCount,failed:translationFailureCount,pending:jobs.count,missingModel:missingModelCount)}
+    private var grouping:CaptionGrouping?
+    private var pending:CaptionCue?
+    private var flushTask:Task<Void,Never>?
+    private var flushID:UUID?
+    private var pendingSource="",pendingTarget=""
+    private var pendingTranslator:(any CaptionTranslator)?
+    private var pendingRefiner:(any CaptionRefiner)?
+    public init(maxCues:Int=1500,maxPending:Int=4,grouping:CaptionGrouping?=nil){self.maxCues=max(1,maxCues);self.maxPending=max(1,maxPending);self.grouping=grouping}
+    @discardableResult public func switchChannel()->UInt64{generation &+= 1;clearPending();for job in jobs.values{job.cancel()};jobs.removeAll();cues.removeAll();draft=nil;translatedCount=0;translationFailureCount=0;missingModelCount=0;return generation}
+    public func configureGrouping(_ value:CaptionGrouping?){grouping=value}
+    public func snapshot()->[CaptionCue]{
+        var live=draft
+        if let pending {
+            if let draft,let grouping,grouping.canJoin(pending,draft){
+                live=grouping.join(pending,draft,source:pendingSource);live?.final=false
+            }else if draft==nil{
+                live=pending;live?.final=false
+            }
+        }
+        return cues+(live.map{[$0]} ?? [])
+    }
+    private func clearPending(){
+        flushTask?.cancel();flushTask=nil;flushID=nil;pending=nil;pendingTranslator=nil;pendingRefiner=nil
+    }
+    private func flush(_ token:UInt64,expected:UUID?=nil){
+        guard token==generation,let cue=pending,expected==nil || expected==flushID else{return}
+        let source=pendingSource,target=pendingTarget,translator=pendingTranslator,refiner=pendingRefiner
+        clearPending()
+        commit(cue,generation:token,source:source,target:target,translator:translator,refiner:refiner)
+    }
+    public func translationStats()->CaptionTranslationStats{.init(completed:translatedCount,failed:translationFailureCount,pending:jobs.count+(pending==nil ? 0:1),missingModel:missingModelCount)}
     public func submit(_ cue:CaptionCue,generation token:UInt64,source:String,target:String,translator:(any CaptionTranslator)?=nil,refiner:(any CaptionRefiner)?=nil){
         guard token==generation,cue.start.isFinite,cue.end.isFinite,cue.end>=cue.start,!cue.original.isEmpty else{return}
         if !cue.final {draft=cue;return}
-        draft=nil;var bounded=cue;bounded.original=String(cue.original.prefix(1500));if let i=cues.firstIndex(where:{$0.id==cue.id}){cues[i]=bounded}else{cues.append(bounded)}
+        draft=nil
+        guard let grouping,source != target,translator != nil else{
+            flush(token);commit(cue,generation:token,source:source,target:target,translator:translator,refiner:refiner);return
+        }
+        if let previous=pending {
+            if previous.id==cue.id {pending=cue}
+            else if pendingSource==source,pendingTarget==target,grouping.canJoin(previous,cue){pending=grouping.join(previous,cue,source:source)}
+            else{flush(token)}
+        }
+        if pending==nil {
+            pending=cue;pendingSource=source;pendingTarget=target;pendingTranslator=translator;pendingRefiner=refiner
+            let id=UUID();flushID=id
+            flushTask=Task{[weak self] in
+                do{try await Task.sleep(for:grouping.maxWait)}catch{return}
+                await self?.flush(token,expected:id)
+            }
+        }
+        if let pending,grouping.sentenceComplete(pending){flush(token)}
+    }
+    private func commit(_ cue:CaptionCue,generation token:UInt64,source:String,target:String,translator:(any CaptionTranslator)?,refiner:(any CaptionRefiner)?){
+        var bounded=cue;bounded.original=String(cue.original.prefix(1500));if let i=cues.firstIndex(where:{$0.id==cue.id}){cues[i]=bounded}else{cues.append(bounded)}
         if cues.count>maxCues{cues.removeFirst(cues.count-maxCues)}
         guard jobs[cue.id]==nil,jobs.count<maxPending,translator != nil || refiner != nil else{return}
         let key=cue.id,original=bounded.original

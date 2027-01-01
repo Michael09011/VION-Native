@@ -1,5 +1,5 @@
 # VION Native
-**Watch beyond.** · Swift 6 · macOS 26+ · Apple Silicon · 1.0.0-alpha.7 development
+**Watch beyond.** · Swift 6 · macOS 26+ · Apple Silicon · 1.0.0-alpha.8 development
 
 Private native development separate from the stable [VION](https://github.com/Michael09011/VION) Python/Windows project. Stable base c70015833dc76428a7c0163db49b6ab66786c94b. Original VION is unchanged.
 

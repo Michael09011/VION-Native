@@ -30,7 +30,7 @@ done < <(find "$app/Contents/Frameworks" "$app/Contents/MacOS" -type f -print0)
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/Applications"
-dmg="$out/VION-Native-1.0.0-alpha.7-arm64.dmg"
+dmg="$out/VION-Native-1.0.0-alpha.8-arm64.dmg"
 [[ ! -e "$dmg" ]] || { echo "Existing DMG preserved. Move it before packaging again."; exit 1; }
 hdiutil create -volname "VION Native" -srcfolder "$stage" -format UDZO "$dmg"
 hdiutil verify "$dmg"

@@ -67,3 +67,58 @@ struct AuthorizationCallbackTests {
     }
 }
 #endif
+
+struct GroupedCaptionTests {
+    @Test func testSentenceFlushAndPairing() async throws {
+        let p=CaptionPipeline(grouping:.init(maxWait:.seconds(1)))
+        let g=await p.switchChannel(),t=MockTranslator()
+        await p.submit(.init(start:0,end:0.5,original:"今日の",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        let provisional=await p.snapshot()
+        #expect(provisional.count==1 && provisional[0].final==false)
+        await p.submit(.init(start:0.5,end:1.5,original:"天気はとてもいいですね。",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        try await Task.sleep(for:.milliseconds(100))
+        let rows=await p.snapshot()
+        #expect(rows.count==1);#expect(rows[0].original=="今日の天気はとてもいいですね。");#expect(rows[0].translated=="translated");#expect(rows[0].final)
+    }
+    @Test func testTimeoutAndCancellation() async throws {
+        let p=CaptionPipeline(grouping:.init(maxWait:.milliseconds(100)))
+        let g=await p.switchChannel(),t=MockTranslator()
+        await p.submit(.init(start:0,end:0.4,original:"はい。",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        try await Task.sleep(for:.milliseconds(200))
+        let rows=await p.snapshot();#expect(rows.first?.translated=="translated")
+        await p.submit(.init(start:1,end:1.3,original:"旧",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        _=await p.switchChannel()
+        try await Task.sleep(for:.milliseconds(200))
+        #expect(await p.snapshot().isEmpty);#expect(await p.translationStats().pending==0)
+    }
+    @Test func testGapFlushesWithoutLosingText() async throws {
+        let p=CaptionPipeline(grouping:.init(maxWait:.milliseconds(100)))
+        let g=await p.switchChannel(),t=MockTranslator()
+        await p.submit(.init(start:0,end:0.4,original:"第一",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        await p.submit(.init(start:2,end:2.3,original:"第二",final:true),generation:g,source:"ja",target:"ko",translator:t)
+        try await Task.sleep(for:.milliseconds(200))
+        let rows=await p.snapshot()
+        #expect(rows.map(\.original)==["第一","第二"]);#expect(rows.allSatisfy{$0.translated=="translated"})
+    }
+}
+#if os(macOS)
+struct GroupedAppleComparison {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["VION_TEST_APPLE_TRANSLATION"]=="1"))
+    func compareActualTranslation() async throws {
+        let translator=AppleCaptionTranslator()
+        _=try await translator.translate("こんにちは。",source:"ja-JP",target:"ko-KR")
+        let samples=[["今日は","天気が","とてもいいですね。"],["このネックレスには","チェーンが","付属していません。"],["明日の朝は","気温が下がる","見込みです。"]]
+        for fragments in samples {
+            var split:[String]=[]
+            let clock=ContinuousClock(),start=clock.now
+            for part in fragments {split.append(try await translator.translate(part,source:"ja-JP",target:"ko-KR"))}
+            let splitTime=start.duration(to:clock.now)
+            let groupedStart=clock.now
+            let complete=try await translator.translate(fragments.joined(),source:"ja-JP",target:"ko-KR")
+            let groupedTime=groupedStart.duration(to:clock.now)
+            print("CAPTION_AB | source=\(fragments.joined(separator:" / ")) | split=\(split.joined(separator:" / ")) (\(splitTime)) | grouped=\(complete) (\(groupedTime))")
+            #expect(!complete.isEmpty);#expect(complete.unicodeScalars.contains{(0xAC00...0xD7A3).contains($0.value)})
+        }
+    }
+}
+#endif

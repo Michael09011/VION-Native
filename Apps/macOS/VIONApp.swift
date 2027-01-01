@@ -21,6 +21,7 @@ import VIONMacPlayback
     @Published var captionEnabled=false
     @Published var captionInstalling=false
     @Published var sourceLanguage="ja-JP";@Published var targetLanguage="ko-KR";@Published var refine=false
+    @Published var groupedTranslation=UserDefaults.standard.object(forKey:"vion.groupedTranslation") as? Bool ?? true
     @Published var fontSize=20.0;@Published var captionOpacity=0.75
     @Published var summary:String?
     let engine=MPVEngine();let captions=AppleCaptionController()
@@ -99,7 +100,7 @@ import VIONMacPlayback
         if active{captionTask=Task{await captions.stop();guard !Task.isCancelled else{return};engine.load(channel);route="live"}}
         else {engine.load(channel);route="live"}
     }
-    func startCaptions(){captionTask?.cancel();captionTask=Task{await captions.start(source:sourceLanguage,target:targetLanguage,correct:refine)}}
+    func startCaptions(){captionTask?.cancel();captionTask=Task{await captions.start(source:sourceLanguage,target:targetLanguage,correct:refine,grouped:groupedTranslation)}}
     func installCaptionModel(){
         guard !captionInstalling else{return};captionInstalling=true
         let locale=sourceLanguage
@@ -281,6 +282,7 @@ struct RootView:View {
         }
         .onChange(of:m.sourceLanguage){_,_ in if ui.preparingTranslation{ui.cancelTranslationSetup()};ui.translationSetupStatus="setup_idle";if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
         .onChange(of:m.targetLanguage){_,_ in if ui.preparingTranslation{ui.cancelTranslationSetup()};ui.translationSetupStatus="setup_idle";if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
+        .onChange(of:m.groupedTranslation){_,v in UserDefaults.standard.set(v,forKey:"vion.groupedTranslation");if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
         .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
         .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
         .sheet(isPresented:Binding(get:{ui.headerChannelID != nil},set:{if !$0{ui.headerChannelID=nil}})) {
@@ -311,7 +313,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.7 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.8 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -421,6 +423,8 @@ struct RootView:View {
         VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(l.t("cap_"+captions.runtimeState.rawValue)).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)
             Picker(l.t("captionSource"),selection:$m.sourceLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Picker(l.t("captionTarget"),selection:$m.targetLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
+            Picker(l.t("translationMode"),selection:$m.groupedTranslation){Text(l.t("translationGrouped")).tag(true);Text(l.t("translationFast")).tag(false)}.disabled(m.sourceLanguage==m.targetLanguage)
+            Text(l.t("translationModeHelp")).font(.caption).foregroundStyle(VIONTheme.muted)
             Toggle(l.t("correction"),isOn:$m.refine)
             Slider(value:$m.fontSize,in:14...44).help("Caption size")
             Slider(value:$m.captionOpacity,in:0.2...0.95).help("Caption background opacity")
