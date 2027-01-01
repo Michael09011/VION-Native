@@ -5,7 +5,7 @@
 - libmpv playback controls, tracks, external subtitles, timing, reconnect, watchdog, sleep/network handling.
 - On-device caption display preferences, bounded timing and lifecycle cleanup; local settings backup/import/reset, adaptive theme, three-language UI.
 - GitHub release updater with optional daily stable check, manual download, progress/cancellation, dual SHA-256 verification and manual DMG opening.
-- Mac 73/73 tests; Linux baseline 62/62; actual M1 synthetic H.264/HEVC, Japanese speech/Korean translation and isolated transport recovery verified. Remaining release gates prohibit stable publication.
+- Mac 73/73 tests; Linux final 68 passed, 1 Mac-only skipped; actual M1 synthetic H.264/HEVC, Japanese speech/Korean translation and isolated transport recovery verified. Remaining release gates prohibit stable publication. Fixed Linux-specific CRLF manifest parsing and revalidated on both platforms.
 
 # Changelog
 

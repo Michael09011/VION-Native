@@ -7,7 +7,7 @@ Release is blocked unless every critical gate has recorded evidence. A code feat
 - [x] 3-language static/dynamic localization key audit.
 - [x] Mac 73/73 regression tests including actual Apple translation, loopback HTTP playlist and EPG failures, 10,000-channel refresh.
 - [x] Native libmpv C control and synthetic audio/subtitle tracks probe.
-- [x] Linux baseline 2d31112 core tests 62/62; final updater Linux rerun pending.
+- [x] Linux baseline 62/62; corrected final source 68 passed, 0 failed, 1 intentionally skipped (actual Mac-only profile).
 - [x] Final ARM64 candidate DMG checksum and deep ad-hoc signature, read-only mount and isolated actual Mac GUI launch.
 - [ ] Actual playback, controls, tracks, external subtitle, repeat switching, visible fullscreen/aspect behavior; physical HEVC/H.264 and software fallback evidence.
 - [x] Actual remote-source refresh GUI and multi-source EPG; error retains previous data.

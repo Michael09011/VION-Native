@@ -167,11 +167,13 @@ public enum ReleaseUpdateMetadata{
     /// plain filename. Reject malformed/duplicate rows, paths, and missing or mismatching DMG hashes.
     public static func verifyManifest(_ data:Data,for candidate:ReleaseCandidate)throws{
         guard !data.isEmpty,data.count<=maxManifestBytes,let text=String(data:data,encoding:.utf8) else{throw ReleaseUpdateError.invalidManifest}
-        let lines=text.components(separatedBy:"\n")
+        // Split ASCII LF bytes so CRLF is identical across Darwin and Linux Foundation.
+        let lines=text.utf8.split(separator:0x0A,omittingEmptySubsequences:false)
         guard lines.count<=256 else{throw ReleaseUpdateError.invalidManifest}
         var rows:[String:String]=[:]
         for raw in lines{
-            let line=raw.last=="\r" ? raw.dropLast():raw[...]
+            let trimmed=raw.last==0x0D ? raw.dropLast():raw[...]
+            let line=String(decoding:trimmed,as:UTF8.self)
             if line.isEmpty{continue}
             guard line.count>=66 else{throw ReleaseUpdateError.invalidManifest}
             let hash=String(line.prefix(64))
