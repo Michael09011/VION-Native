@@ -142,6 +142,26 @@ import VIONMacPlayback
     @Published var headerOrigin = ""
     @Published var translationConfig:TranslationSession.Configuration?
     @Published var preparingTranslation=false
+    @Published var translationSetupStatus="setup_idle"
+    @Published var translationElapsed=0
+    var translationSetupToken=UUID()
+    var translationSetupTask:Task<Void,Never>?
+    var translationSetupTimer:Task<Void,Never>?
+    func beginTranslationSetup()->UUID{
+        translationSetupTask?.cancel();translationSetupTimer?.cancel()
+        let token=UUID();translationSetupToken=token;preparingTranslation=true;translationSetupStatus="setup_checking";translationElapsed=0
+        translationSetupTimer=Task{[weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for:.seconds(1));guard !Task.isCancelled,let self,self.translationSetupToken==token else{return};self.translationElapsed+=1
+                if self.translationElapsed>=90 && self.translationSetupStatus=="setup_system"{self.translationSetupStatus="setup_wait_long"}
+            }
+        };return token
+    }
+    func finishTranslationSetup(_ token:UUID,status:String){
+        guard token==translationSetupToken else{return};translationSetupTimer?.cancel();translationSetupTimer=nil;preparingTranslation=false;translationConfig=nil;translationSetupStatus=status
+    }
+    func cancelTranslationSetup(){translationSetupToken=UUID();translationSetupTask?.cancel();translationSetupTimer?.cancel();translationSetupTimer=nil;preparingTranslation=false;translationConfig=nil;translationSetupStatus="setup_cancelled"}
+
     @Published var playerFullscreen=false
     @Published var fullscreenControls=false
     var enteredNativeFullscreen=false
@@ -206,8 +226,29 @@ struct RootView:View {
     }
     private func prepareTranslationModel(){
         guard !ui.preparingTranslation,m.sourceLanguage != m.targetLanguage else{return}
-        ui.preparingTranslation=true
-        ui.translationConfig=TranslationSession.Configuration(source:Locale.Language(identifier:m.sourceLanguage),target:Locale.Language(identifier:m.targetLanguage))
+        let token=ui.beginTranslationSetup(),source=m.sourceLanguage,target=m.targetLanguage
+        let sample=source.hasPrefix("ja") ? "こんにちは。" : source.hasPrefix("ko") ? "안녕하세요." : "Hello."
+        ui.translationSetupTask=Task{
+            do{let translated=try await AppleCaptionTranslator().translate(sample,source:source,target:target)
+                guard !Task.isCancelled,ui.translationSetupToken==token else{return}
+                guard !translated.isEmpty else{throw AppleCaptionError.noTranslation}
+                ui.finishTranslationSetup(token,status:"setup_ready");if m.captionEnabled && engine.channel != nil{m.startCaptions()}
+            }catch{
+                guard !Task.isCancelled,ui.translationSetupToken==token else{return}
+                ui.translationSetupStatus="setup_system"
+                ui.translationConfig=TranslationSession.Configuration(source:Locale.Language(identifier:source),target:Locale.Language(identifier:target))
+            }
+        }
+    }
+    private var translationSetupRow:some View{
+        VStack(alignment:.leading,spacing:6){
+            HStack(spacing:10){
+                if ui.preparingTranslation{ProgressView().controlSize(.small)}
+                Text(l.t(ui.translationSetupStatus)).foregroundStyle(ui.translationSetupStatus=="setup_ready" ? VIONTheme.normal:VIONTheme.muted)
+                if ui.preparingTranslation{Text("\(ui.translationElapsed)s").monospacedDigit().foregroundStyle(VIONTheme.muted);Button(l.t("cancel")){ui.cancelTranslationSetup()}.controlSize(.small)}
+            }
+            if ui.preparingTranslation && ui.translationConfig != nil{Text(l.t("setup_system_detail")).font(.caption).foregroundStyle(VIONTheme.muted)}
+        }
     }
     private var l:L10n{m.l}
     var body:some View{
@@ -228,11 +269,18 @@ struct RootView:View {
         .onContinuousHover{phase in if case .active=phase,ui.playerFullscreen{ui.revealFullscreenControls()}}
         .animation(.easeInOut(duration:0.18),value:left).animation(.easeInOut(duration:0.18),value:right)
         .translationTask(ui.translationConfig){session in
-            do{try await session.prepareTranslation();await MainActor.run{ui.preparingTranslation=false;ui.translationConfig=nil;if m.captionEnabled && engine.channel != nil{m.startCaptions()}}}
-            catch{await MainActor.run{ui.preparingTranslation=false;ui.translationConfig=nil;m.error=l.t("translationPreparationFailed")}}
+            let token=await MainActor.run{ui.translationSetupToken}
+            do{
+                try await session.prepareTranslation()
+                guard !Task.isCancelled else{return}
+                await MainActor.run{guard ui.translationSetupToken==token else{return};ui.finishTranslationSetup(token,status:"setup_ready");if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
+            }catch{
+                guard !Task.isCancelled else{return}
+                await MainActor.run{guard ui.translationSetupToken==token else{return};ui.finishTranslationSetup(token,status:"setup_failed");m.error=l.t("translationPreparationFailed")}
+            }
         }
-        .onChange(of:m.sourceLanguage){_,_ in if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
-        .onChange(of:m.targetLanguage){_,_ in if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
+        .onChange(of:m.sourceLanguage){_,_ in if ui.preparingTranslation{ui.cancelTranslationSetup()};ui.translationSetupStatus="setup_idle";if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
+        .onChange(of:m.targetLanguage){_,_ in if ui.preparingTranslation{ui.cancelTranslationSetup()};ui.translationSetupStatus="setup_idle";if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
         .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
         .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
         .sheet(isPresented:Binding(get:{ui.headerChannelID != nil},set:{if !$0{ui.headerChannelID=nil}})) {
@@ -263,7 +311,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.6 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.7 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -358,19 +406,19 @@ struct RootView:View {
     }
     private func schedule(_ programmes:[Programme])->some View{ScrollView{LazyVStack(alignment:.leading,spacing:9){ForEach(programmes){p in VIONCard{VStack(alignment:.leading,spacing:4){HStack{Text(p.start,style:.time);Text("–");Text(p.stop,style:.time)}.font(.caption).foregroundStyle(VIONTheme.muted);Text(p.title(language:m.library.language)).font(.headline);Text(p.detail(language:m.library.language)).font(.caption).lineLimit(3)}}}}}}
     private var guideView:some View{VStack(alignment:.leading){HStack{Button(l.t("epgFile")){importEPG=true;importFile=true};Button(l.t("epgURL")){importEPG=true;urlSheet=true};Spacer();Text("\(m.guide.programmes.count)").foregroundStyle(VIONTheme.muted)}.padding(16);if let channel=engine.channel{Picker(l.t("mapped"),selection:Binding(get:{m.guide.mapping[channel.id] ?? ""},set:{value in if value.isEmpty{m.guide.mapping.removeValue(forKey:channel.id)}else{m.guide.mapping[channel.id]=value};m.saveGuide()})){Text(l.t("any")).tag("");ForEach(m.guide.stations.keys.sorted(),id:\.self){key in Text(m.guide.stations[key]?.first ?? key).tag(key)}}.padding(.horizontal,16);schedule(m.guide.schedule(channel,from:Date(),to:Date().addingTimeInterval(86400)))}else{channelGrid(m.filtered)}}}
-    private var controls:some View{VIONCard{HStack(spacing:16){if let c=engine.channel{Logo(ch:c,size:42);VStack(alignment:.leading){Text(c.name).font(.headline).lineLimit(1);Text(m.now(c)?.title(language:m.library.language) ?? l.t(engine.state.rawValue)).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1)}}else{Brand()};Spacer()
+    private var controls:some View{VIONCard{HStack(spacing:16){if let c=engine.channel{Button{m.route="live"}label:{HStack(spacing:10){Logo(ch:c,size:42);VStack(alignment:.leading){Text(c.name).font(.headline).lineLimit(1);Text(m.now(c)?.title(language:m.library.language) ?? l.t(engine.state.rawValue)).font(.caption).foregroundStyle(VIONTheme.muted).lineLimit(1)}}.contentShape(Rectangle())}.buttonStyle(.plain).help(l.t("returnToVideo"))}else{Brand()};Spacer()
         Button{engine.seek(-10)}label:{Image(systemName:"gobackward.10")}.buttonStyle(.plain)
-        Button{engine.togglePause()}label:{Image(systemName:engine.state == .playing ? "pause.fill":"play.fill").font(.title3).frame(width:37,height:37).background(VIONTheme.gradient,in:Circle())}.buttonStyle(.plain).disabled(engine.channel==nil)
+        Button{if m.route != "live"{m.route="live";if engine.state == .paused{engine.togglePause()}}else{engine.togglePause()}}label:{Image(systemName:engine.state == .playing ? "pause.fill":"play.fill").font(.title3).frame(width:37,height:37).background(VIONTheme.gradient,in:Circle())}.buttonStyle(.plain).disabled(engine.channel==nil)
         Button{engine.seek(10)}label:{Image(systemName:"goforward.10")}.buttonStyle(.plain)
         Image(systemName:"speaker.wave.2");Slider(value:$m.library.volume,in:0...100).frame(width:90).tint(VIONTheme.accent).onChange(of:m.library.volume){_,v in engine.setVolume(v);m.save()}
         Button{m.toggleCaptions()}label:{Image(systemName:"captions.bubble").foregroundStyle(captionIconColor)}.buttonStyle(.plain).help(l.t("captions"))
         Button{right.toggle()}label:{Image(systemName:"sidebar.right")}.buttonStyle(.plain)
         Button{togglePlayerFullscreen()}label:{Image(systemName:ui.playerFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right")}.buttonStyle(.plain).help(l.t("videoFullscreen")).disabled(engine.channel==nil)
     }}}
-    private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(captions.status).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
+    private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(l.t("cap_"+captions.runtimeState.rawValue)).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
     private var settings:some View{ScrollView{VStack(alignment:.leading,spacing:16){
         VIONCard{VStack(alignment:.leading){Picker("Language",selection:$m.library.language){Text("한국어").tag("ko");Text("English").tag("en");Text("日本語").tag("ja")}.onChange(of:m.library.language){_,_ in m.save()};Picker("Decoder",selection:$m.library.decoder){Text("Auto · VideoToolbox").tag(DecoderMode.automatic);Text("Hardware only").tag(DecoderMode.hardwareOnly);Text("Software").tag(DecoderMode.software)}.onChange(of:m.library.decoder){_,v in engine.setDecoder(v);m.save()};Toggle("Reconnect",isOn:$m.library.reconnect).onChange(of:m.library.reconnect){_,v in engine.reconnect=v;m.save()};Button(l.t("importLegacy")){m.importLegacy()};if m.library.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty}){Button(l.t("recoverEndpoints")){Task{await m.recoverEndpoints()}}.disabled(m.working)}}}
-        VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(captions.status).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)
+        VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(l.t("cap_"+captions.runtimeState.rawValue)).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)
             Picker(l.t("captionSource"),selection:$m.sourceLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Picker(l.t("captionTarget"),selection:$m.targetLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Toggle(l.t("correction"),isOn:$m.refine)
@@ -378,7 +426,7 @@ struct RootView:View {
             Slider(value:$m.captionOpacity,in:0.2...0.95).help("Caption background opacity")
             Button(l.t("downloadSpeech")){m.installCaptionModel()}.disabled(m.captionInstalling)
             Button(l.t("prepareTranslation")){prepareTranslationModel()}.disabled(ui.preparingTranslation || m.sourceLanguage==m.targetLanguage)
-            if ui.preparingTranslation{ProgressView().controlSize(.small)}
+            translationSetupRow
             Menu(l.t("export")){ForEach(CaptionFormat.allCases,id:\.self){format in Button(format.rawValue.uppercased()){export(format)}}}
             Button(l.t("summary")){Task{do{m.summary=try await AppleContextRefiner.summarize(captions.current)}catch{m.error="On-device Foundation Models unavailable"}}};if let summary=m.summary{Text(summary).textSelection(.enabled)}
         }}

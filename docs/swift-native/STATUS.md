@@ -55,3 +55,9 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 - `MPVVideoView` stays mounted across routes instead of destroying/recreating the render context; redraw when shown. User-reported navigation defect requires physical video retest.
 - Existing icon inspected as actual VION V graphic; app delegate sets icon at launch; targeted registration, no system cache clearing.
 - Mac 25/25 including actual Apple translator pipeline passed. Local verified DMG SHA256 `9aac713ca2a7aff949593f10fb37284180a9e9be900c99b7c84fe599f8110675`; installed and process launched. User data untouched.
+
+## alpha.7 — brand, model preparation and quick video return
+- Native ICNS matches the sidebar violet V tile, generated with `scripts/generate-icon.sh` and AppKit Swift vector source; PNG preview visually verified.
+- Model setup checks existing local translation first; user-initiated Apple system preparation displays stage, elapsed time, long-wait note, cancel and retry. Apple does not expose progress bytes here; no fake percent.
+- Clicking now-playing channel identity or play control from non-live route goes to live video. Mac 25/25 tests including actual Apple translation passed. Physical click and model preparation state require owner retest.
+- Local arm64 DMG verified SHA256 `a0f936e21d370d6de8a9c86fd631801233d0deb627071d4ab5cf43ee641507e7`; installed app process and icon file verified.

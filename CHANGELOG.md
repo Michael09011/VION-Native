@@ -1,3 +1,9 @@
+## 1.0.0-alpha.7 — 2027-01-01
+- Generate current violet V brand icon with reproducible vector AppKit renderer, embedded 1024px ICNS.
+- Translation preparation first tries local synthetic translation; show checking, Apple system preparation, elapsed seconds, long wait, ready, failed and cancellation status. No made-up download percentage; system-managed download progress unavailable.
+- Bottom channel name/logo opens the live video. Play while on another tab opens video (resumes if paused). Korean caption state label.
+- Mac 25/25 tests including actual Apple translator integration; local DMG and installed app launch verified. Actual preparation UI click/stream navigation remains for owner test.
+
 ## 1.0.0-alpha.6 — 2027-01-01
 - Installed-source translation attempts are authoritative; remove preemptive availability rejection, retry base-locale identifiers on actual not-installed error and report not-installed only on such an error. Explicit Apple translation preparation button and language-selection restart.
 - Keep live libmpv rendering surface mounted on settings/home/guide routes; force redraw when shown again.
