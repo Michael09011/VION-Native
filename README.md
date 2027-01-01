@@ -1,11 +1,12 @@
 # VION Native
-**Watch beyond.** · Swift 6 · macOS 26+ · Apple Silicon · 1.0.0-alpha.3 development
+**Watch beyond.** · Swift 6 · macOS 26+ · Apple Silicon · 1.0.0-alpha.4 development
 
 Private native development separate from the stable [VION](https://github.com/Michael09011/VION) Python/Windows project. Stable base c70015833dc76428a7c0163db49b6ab66786c94b. Original VION is unchanged.
 
 - Linux core: 20 tests passed (M3U/JSON/XMLTV, synthetic legacy migration, profile, captions and retry policy).
 - macOS: SwiftUI/AppKit dashboard, libmpv C bridge and Apple-only caption pipeline implemented in source; native macOS 27.2 ARM64 release build, SwiftUI window launch, 23 Swift Testing cases, local ad-hoc app and verified DMG passed on owner's M1. Owner confirmed video playback on alpha.1. Alpha.2 fixes a confirmed TCC callback crash, adds URL/file import choice and per-channel headers. Actual caption capture/translation and alpha.2 live stream playback remain to be re-tested. Homebrew dylibs used in this local package require macOS 27.2. **Not a finished release.**
 - Alpha.3 removes interactive Keychain access at the owner's request; channel URLs/headers are stored in a local JSON profile under owner-only permissions (not app-level encryption). The old profile and Keychain entries remain unchanged. Existing missing endpoints recover from previously registered source where identities match uniquely.
+- Alpha.4 implements video-only fullscreen with auto-hiding overlay controls and actual caption state plus explicit on-device speech model installation. M1 probe confirmed Apple Foundation Models available and synthetic response succeeded, ja→ko Translation installed, Japanese SpeechTranscriber asset not installed. Real Japanese transcription remains unverified.
 - No cloud AI, Whisper, Ollama, GitHub Actions or paid services. No bundled channels. User imports sources they are authorized to view.
 - No user data, credentials, actual streams or media stored in this repository.
 

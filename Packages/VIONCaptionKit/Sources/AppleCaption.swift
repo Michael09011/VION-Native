@@ -123,10 +123,12 @@ public actor AppleContextRefiner:CaptionRefiner {
         return try await session.respond(to:String(text.suffix(1800))).content
     }
 }
+public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpeechModel,notAuthorized,unavailable,listening,recognized,failed}
 @MainActor public final class AppleCaptionController:ObservableObject {
     @Published public private(set)var current:[CaptionCue]=[]
     @Published public private(set)var running=false
     @Published public private(set)var status="Off"
+    @Published public private(set)var runtimeState:CaptionRuntimeState = .off
     private let pipeline=CaptionPipeline()
     private var tap:OwnProcessTap?
     private var analyzer:SpeechAnalyzer?
@@ -149,13 +151,13 @@ public actor AppleContextRefiner:CaptionRefiner {
         }
     }
     public func start(source:String,target:String,correct:Bool)async {
-        await stop();let token=await pipeline.switchChannel();generation=token
+        await stop();let token=await pipeline.switchChannel();generation=token;runtimeState = .preparing;status="Preparing on-device speech"
         do{
+            guard SpeechTranscriber.isAvailable,let locale=await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:source)) else{throw AppleCaptionError.noSpeech}
+            guard await SpeechTranscriber.installedLocales.contains(where:{$0.identifier(.bcp47)==locale.identifier(.bcp47)}) else{throw AppleCaptionError.noAsset}
             let authorization=await Self.speechAuthorization()
             guard !Task.isCancelled,token==generation else{return}
             guard authorization == .authorized else{throw AppleCaptionError.notAuthorized}
-            guard SpeechTranscriber.isAvailable,let locale=await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:source)) else{throw AppleCaptionError.noSpeech}
-            guard await SpeechTranscriber.installedLocales.contains(where:{$0.identifier(.bcp47)==locale.identifier(.bcp47)}) else{throw AppleCaptionError.noAsset}
             let transcriber=SpeechTranscriber(locale:locale,preset:.timeIndexedProgressiveTranscription)
             guard let format=await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[transcriber]) else{throw AppleCaptionError.noFormat}
             guard !Task.isCancelled,token==generation else{return}
@@ -163,7 +165,7 @@ public actor AppleContextRefiner:CaptionRefiner {
             try await engine.prepareToAnalyze(in:format);guard token==generation else{return}
             let pair=AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy:.bufferingNewest(32));input=pair.continuation
             let scoped=OwnProcessTap();tap=scoped
-            try scoped.start{[weak self] in Task{@MainActor in guard let self,self.generation==token else{return};await self.stop();self.status="Audio tap stopped: buffer overload or output changed"}}
+            try scoped.start{[weak self] in Task{@MainActor in guard let self,self.generation==token else{return};await self.stop();self.status="Audio tap stopped: buffer overload or output changed";self.runtimeState = .failed}}
             let canTranslate=source != target ? await AppleCaptionTranslator.installed(source:source,target:target):false
             guard !Task.isCancelled,token==generation else{return}
             let translator=canTranslate ? AppleCaptionTranslator():nil
@@ -177,9 +179,9 @@ public actor AppleContextRefiner:CaptionRefiner {
                     if !text.isEmpty,a.isFinite,b.isFinite,b>=a {
                         await pipeline.submit(.init(start:a,end:b,original:text,final:result.isFinal),generation:token,source:source,target:target,translator:translator,refiner:refiner)
                     }
-                }}catch{if token==self.generation && !Task.isCancelled{self.status="Speech processing failed"}}
+                }}catch{if token==self.generation && !Task.isCancelled{self.status="Speech processing failed";self.runtimeState = .failed;self.running=false}}
             }
-            analysis=Task{do{try await engine.start(inputSequence:pair.stream)}catch{if token==self.generation && !Task.isCancelled{self.status="Speech analyzer failed"}}}
+            analysis=Task{do{try await engine.start(inputSequence:pair.stream)}catch{if token==self.generation && !Task.isCancelled{self.status="Speech analyzer failed";self.runtimeState = .failed;self.running=false}}}
             let pcmStream=scoped.stream
             producer=Task.detached(priority:.userInitiated){
                 var converter:AVAudioConverter?,prior:AVAudioFormat?,base:Double?,lastEnd=0.0
@@ -197,14 +199,16 @@ public actor AppleContextRefiner:CaptionRefiner {
                     if case .dropped=result {pair.continuation.finish(); break}
                 };pair.continuation.finish()
             }
-            running=true;status=canTranslate ? "On-device captions + translation":"On-device captions; translation assets unavailable or same language"
-            refresh=Task{while !Task.isCancelled{let cues=await pipeline.snapshot();if generation==token{current=cues};try? await Task.sleep(for:.milliseconds(150))}}
-        }catch{if token==generation && !Task.isCancelled{await stop();status=error.localizedDescription}}
+            running=true;runtimeState = .listening;status="Waiting for first speech result"
+            refresh=Task{while !Task.isCancelled{let cues=await pipeline.snapshot();if generation==token{current=cues;if running && !cues.isEmpty{runtimeState = .recognized;status=cues.contains(where:{$0.translated != nil}) ? "Speech and translation received":"Speech received"}};try? await Task.sleep(for:.milliseconds(150))}}
+        }catch{if token==generation && !Task.isCancelled{await stop();status=error.localizedDescription
+            switch error as? AppleCaptionError {case .noAsset?:runtimeState = .missingSpeechModel;case .notAuthorized?:runtimeState = .notAuthorized;case .noSpeech?:runtimeState = .unavailable;default:runtimeState = .failed}
+        }}
     }
     public func stop()async{
         generation=await pipeline.switchChannel();refresh?.cancel();producer?.cancel();consumer?.cancel();analysis?.cancel();input?.finish();tap?.stop()
         refresh=nil;producer=nil;consumer=nil;analysis=nil;input=nil;tap=nil
-        let oldAnalyzer=analyzer;self.analyzer=nil;running=false;current=[];status="Off";if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
+        let oldAnalyzer=analyzer;self.analyzer=nil;running=false;current=[];status="Off";runtimeState = .off;if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
     }
 }
 #endif

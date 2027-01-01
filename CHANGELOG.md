@@ -1,3 +1,9 @@
+## 1.0.0-alpha.4 — 2027-01-01
+- Player fullscreen hides dashboard/sidebar chrome, keeps video view mounted, supports double-click and Esc, with pointer-triggered controls that hide after three seconds.
+- Captions report model missing, preparation, listening, recognition and errors independently from the requested on/off state; green icon only after real speech results. Model installation requires explicit action.
+- Actual M1 Apple API probe: SpeechTranscriber available, only ko-KR speech model installed; ja→ko/en→ko/ko→ja translation installed; Foundation Models available and synthetic text inference successful. Japanese speech asset and video/fullscreen runtime require user verification.
+- Mac Swift Testing 23/23; local ARM64 app and DMG verified, installed and process launched.
+
 ## 1.0.0-alpha.3 — 2027-01-01
 - Remove app Keychain calls after ad-hoc app updates triggered repeated access prompts. Store configuration in a separate owner-only 0600 local JSON file under 0700 directory, not encrypted by the app. Preserve legacy file and Keychain items without accessing or deleting them.
 - Recover only redacted channel endpoints from existing registered source using unique provider IDs or names. Preserve channel IDs, favorites, metadata, and unresolved entries; retry option in settings.

@@ -18,6 +18,7 @@ import VIONMacPlayback
     @Published var error:String?
     @Published var working=false
     @Published var captionEnabled=false
+    @Published var captionInstalling=false
     @Published var sourceLanguage="ja-JP";@Published var targetLanguage="ko-KR";@Published var refine=false
     @Published var fontSize=20.0;@Published var captionOpacity=0.75
     @Published var summary:String?
@@ -98,6 +99,11 @@ import VIONMacPlayback
         else {engine.load(channel);route="live"}
     }
     func startCaptions(){captionTask?.cancel();captionTask=Task{await captions.start(source:sourceLanguage,target:targetLanguage,correct:refine)}}
+    func installCaptionModel(){
+        guard !captionInstalling else{return};captionInstalling=true
+        let locale=sourceLanguage
+        Task{defer{captionInstalling=false};do{try await AppleCaptionController.installSpeech(locale:locale);if captionEnabled && sourceLanguage==locale && engine.channel != nil{startCaptions()}}catch{self.error="Speech assets not installed: \(error.localizedDescription)"}}
+    }
     func toggleCaptions(){captionEnabled.toggle();if captionEnabled,engine.channel != nil{startCaptions()}else{captionTask?.cancel();Task{await captions.stop()}}}
     func favorite(_ c:Channel){library.changeChannel(c.id){$0.favorite.toggle()};save()}
     var filtered:[Channel]{library.filtered(search:search,country:country.isEmpty ? nil:country,category:category.isEmpty ? nil:category,playlistID:route=="all" ? sourceID:nil,favoritesOnly:route=="favorites",recentOnly:route=="recent")}
@@ -127,6 +133,17 @@ import VIONMacPlayback
     @Published var headerUA = ""
     @Published var headerReferer = ""
     @Published var headerOrigin = ""
+    @Published var playerFullscreen=false
+    @Published var fullscreenControls=false
+    var enteredNativeFullscreen=false
+    var hideTask:Task<Void,Never>?
+    weak var playerWindow:NSWindow?
+    func revealFullscreenControls(){
+        guard playerFullscreen else{return};fullscreenControls=true;hideTask?.cancel()
+        hideTask=Task{[weak self] in try? await Task.sleep(for:.seconds(3));guard !Task.isCancelled else{return};self?.fullscreenControls=false}
+    }
+    func clearFullscreen(){hideTask?.cancel();hideTask=nil;fullscreenControls=false;playerFullscreen=false;enteredNativeFullscreen=false;playerWindow=nil}
+
 }
 struct RootView:View {
     @ObservedObject var m:VIONModel;@ObservedObject var engine:MPVEngine;@ObservedObject var captions:AppleCaptionController
@@ -153,13 +170,48 @@ struct RootView:View {
         guard safe.count==entered.count else{m.error=l.t("headerInvalid");return}
         m.library.changeChannel(id){$0.headers=safe};m.save();ui.headerChannelID=nil
     }
+    private func togglePlayerFullscreen(){
+        if ui.playerFullscreen {
+            let window=ui.playerWindow,entered=ui.enteredNativeFullscreen
+            ui.clearFullscreen();if entered,let window,window.styleMask.contains(.fullScreen){window.toggleFullScreen(nil)}
+        } else {
+            guard engine.channel != nil,let window=NSApp.keyWindow else{return}
+            m.route="live";ui.playerWindow=window;ui.enteredNativeFullscreen = !window.styleMask.contains(.fullScreen)
+            ui.playerFullscreen=true;ui.revealFullscreenControls()
+            if ui.enteredNativeFullscreen {window.toggleFullScreen(nil)}
+        }
+    }
+    private var captionIconColor:Color{
+        if !m.captionEnabled{return VIONTheme.text}
+        return captions.runtimeState == .recognized ? VIONTheme.normal : .orange
+    }
+    private var captionStatusBadge:some View{
+        HStack(spacing:8){
+            if m.captionInstalling{ProgressView().controlSize(.small);Text(l.t("assetDownloading"))}
+            else{
+                Image(systemName:captions.runtimeState == .recognized ? "checkmark.circle.fill":"captions.bubble")
+                Text(l.t("cap_"+captions.runtimeState.rawValue)).font(.caption)
+                if captions.runtimeState == .missingSpeechModel{Button(l.t("downloadSpeech")){m.installCaptionModel()}.buttonStyle(.borderedProminent).controlSize(.small)}
+            }
+        }.padding(8).background(.black.opacity(0.8),in:RoundedRectangle(cornerRadius:8))
+    }
     private var l:L10n{m.l}
     var body:some View{
         HStack(spacing:0){
-            if left {sidebar.frame(width:208)}
-            VStack(spacing:0){topbar;content.frame(maxWidth:.infinity,maxHeight:.infinity);controls.padding(.horizontal,14).padding(.bottom,12)}
-            if right {rightPanel.frame(minWidth:245,idealWidth:275,maxWidth:305).padding(.trailing,12).padding(.vertical,12)}
+            if left && !ui.playerFullscreen {sidebar.frame(width:208)}
+            VStack(spacing:0){
+                if !ui.playerFullscreen{topbar}
+                content.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .overlay(alignment:.bottom){if ui.playerFullscreen && ui.fullscreenControls {controls.padding(12)}}
+                if !ui.playerFullscreen{controls.padding(.horizontal,14).padding(.bottom,12)}
+            }
+            if right && !ui.playerFullscreen {rightPanel.frame(minWidth:245,idealWidth:275,maxWidth:305).padding(.trailing,12).padding(.vertical,12)}
         }.background(VIONTheme.background).foregroundStyle(VIONTheme.text)
+        .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){note in
+            if ui.playerFullscreen,let window=note.object as? NSWindow,window === ui.playerWindow {ui.clearFullscreen()}
+        }
+        .onExitCommand{if ui.playerFullscreen{togglePlayerFullscreen()}}
+        .onContinuousHover{phase in if case .active=phase,ui.playerFullscreen{ui.revealFullscreenControls()}}
         .animation(.easeInOut(duration:0.18),value:left).animation(.easeInOut(duration:0.18),value:right)
         .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
         .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
@@ -191,7 +243,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.3 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.4 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -246,7 +298,9 @@ struct RootView:View {
                 VStack(spacing:4){Text(cue.corrected ?? cue.original).font(.system(size:m.fontSize,weight:.semibold));if let s=cue.translated{Text(s).font(.system(size:m.fontSize)).foregroundStyle(.cyan)}}.multilineTextAlignment(.center).padding(12).background(.black.opacity(m.captionOpacity),in:RoundedRectangle(cornerRadius:8)).padding(.bottom,23).padding(.horizontal,12)
             }
             if let reason=engine.failure{Text(reason).padding(10).background(VIONTheme.error.opacity(0.8),in:Capsule()).padding()}
-        }.clipShape(RoundedRectangle(cornerRadius:14)).padding(16)
+        }.clipShape(RoundedRectangle(cornerRadius:ui.playerFullscreen ? 0:14)).padding(ui.playerFullscreen ? 0:16)
+        .overlay(alignment:.topTrailing){if m.captionEnabled && captions.runtimeState != .recognized{captionStatusBadge.padding(12)}}
+        .onTapGesture(count:2){togglePlayerFullscreen()}
     }
     private var rightPanel:some View{
         VIONCard{VStack(alignment:.leading,spacing:13){
@@ -270,9 +324,9 @@ struct RootView:View {
         Button{engine.togglePause()}label:{Image(systemName:engine.state == .playing ? "pause.fill":"play.fill").font(.title3).frame(width:37,height:37).background(VIONTheme.gradient,in:Circle())}.buttonStyle(.plain).disabled(engine.channel==nil)
         Button{engine.seek(10)}label:{Image(systemName:"goforward.10")}.buttonStyle(.plain)
         Image(systemName:"speaker.wave.2");Slider(value:$m.library.volume,in:0...100).frame(width:90).tint(VIONTheme.accent).onChange(of:m.library.volume){_,v in engine.setVolume(v);m.save()}
-        Button{m.toggleCaptions()}label:{Image(systemName:"captions.bubble").foregroundStyle(m.captionEnabled ? VIONTheme.normal:VIONTheme.text)}.buttonStyle(.plain).help(l.t("captions"))
+        Button{m.toggleCaptions()}label:{Image(systemName:"captions.bubble").foregroundStyle(captionIconColor)}.buttonStyle(.plain).help(l.t("captions"))
         Button{right.toggle()}label:{Image(systemName:"sidebar.right")}.buttonStyle(.plain)
-        Button{NSApp.keyWindow?.toggleFullScreen(nil)}label:{Image(systemName:"arrow.up.left.and.arrow.down.right")}.buttonStyle(.plain)
+        Button{togglePlayerFullscreen()}label:{Image(systemName:ui.playerFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right")}.buttonStyle(.plain).help(l.t("videoFullscreen")).disabled(engine.channel==nil)
     }}}
     private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(captions.status).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
     private var settings:some View{ScrollView{VStack(alignment:.leading,spacing:16){
@@ -283,7 +337,7 @@ struct RootView:View {
             Toggle(l.t("correction"),isOn:$m.refine)
             Slider(value:$m.fontSize,in:14...44).help("Caption size")
             Slider(value:$m.captionOpacity,in:0.2...0.95).help("Caption background opacity")
-            Button(l.t("downloadSpeech")){Task{do{try await AppleCaptionController.installSpeech(locale:m.sourceLanguage)}catch{m.error="Speech assets not installed"}}}
+            Button(l.t("downloadSpeech")){m.installCaptionModel()}.disabled(m.captionInstalling)
             Menu(l.t("export")){ForEach(CaptionFormat.allCases,id:\.self){format in Button(format.rawValue.uppercased()){export(format)}}}
             Button(l.t("summary")){Task{do{m.summary=try await AppleContextRefiner.summarize(captions.current)}catch{m.error="On-device Foundation Models unavailable"}}};if let summary=m.summary{Text(summary).textSelection(.enabled)}
         }}
