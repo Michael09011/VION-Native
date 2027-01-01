@@ -57,6 +57,19 @@ struct CoreTests {
         let d=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString);defer{try? FileManager.default.removeItem(at:d)}
         let p=ProfileStore(url:d.appendingPathComponent("profile.json"),secrets:nil);var l=Library();l.playlists=[try PlaylistParser.direct(name:"Test",url:"https://example.invalid/live.m3u8")];try p.save(l);#expect(try p.load() == l)
     }
+    @Test func testLocalProfileMigrationNoSecrets() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer{try? FileManager.default.removeItem(at:directory)}
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        let old=directory.appendingPathComponent("library.json"),new=directory.appendingPathComponent("library-local.json")
+        var lib=Library();lib.playlists=[Playlist(id:"p",name:"Test",kind:"remote",location:"https://example.invalid/list",format:"m3u",channels:[Channel(id:"old",name:"Test",url:"",tvgID:"test",favorite:true,needsCredentials:true)],inspected:1)]
+        let original=try JSONEncoder().encode(lib);try original.write(to:old)
+        let store=LocalProfileStore(url:new,legacyURL:old);var loaded=try store.load()
+        let source=Playlist(name:"Test",format:"m3u",channels:[Channel(name:"Test",url:"https://example.invalid/live",tvgID:"test",headers:["User-Agent":"VION"])],inspected:1)
+        let n=loaded.restoreMissingEndpoints(from:source,id:"p");#expect(n==1);#expect(loaded.channels[0].favorite);#expect(loaded.channels[0].id=="old");#expect(loaded.channels[0].headers["User-Agent"]=="VION")
+        try store.save(loaded);#expect(try store.load()==loaded);#expect(try Data(contentsOf:old)==original)
+        let attrs=try FileManager.default.attributesOfItem(atPath:new.path);#expect((attrs[.posixPermissions] as? NSNumber)?.intValue==0o600)
+    }
     @Test func testBoundedData()throws{
         #expect(throws: (any Error).self) { _ = try BoundedData.unpack(Data(repeating:1,count:10),inputLimit:5,outputLimit:20) }
         #expect(throws: (any Error).self) { _ = try BoundedData.unpack(Data([0x1f,0x8b,0]),inputLimit:100,outputLimit:100) }

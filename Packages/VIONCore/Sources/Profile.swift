@@ -55,6 +55,26 @@ public struct ProfileStore:Sendable {
         };return p
     }
 }
+/// Local-only profile, deliberately avoiding Keychain ACL prompts between ad-hoc builds.
+/// The legacy profile and Keychain entries are never modified by this store.
+public struct LocalProfileStore: Sendable {
+    public let url: URL
+    public let legacyURL: URL
+    public init(url:URL,legacyURL:URL){self.url=url;self.legacyURL=legacyURL}
+    public func load() throws -> Library {
+        let fm=FileManager.default
+        let source=fm.fileExists(atPath:url.path) ? url : legacyURL
+        guard fm.fileExists(atPath:source.path) else{return Library()}
+        return try JSONDecoder().decode(Library.self,from:BoundedData.read(source,limit:128*1024*1024))
+    }
+    public func save(_ library:Library) throws {
+        let fm=FileManager.default,dir=url.deletingLastPathComponent()
+        try fm.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:dir.path)
+        try JSONEncoder().encode(library).write(to:url,options:.atomic)
+        try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
+    }
+}
 #if canImport(Security)
 public struct KeychainSecrets:SecretStore {
     public init(){}

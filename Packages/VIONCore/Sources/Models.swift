@@ -71,6 +71,27 @@ public struct Library: Codable, Sendable, Equatable {
         }
         return recentOnly ? result.sorted { ($0.watched ?? .distantPast) > ($1.watched ?? .distantPast) } : result
     }
+    /// Rehydrate only channels whose old URLs were redacted into Keychain.
+    /// Unique provider identity or unique channel name required; preserve IDs and metadata.
+    @discardableResult public mutating func restoreMissingEndpoints(from incoming: Playlist, id: String) -> Int {
+        guard let i=playlists.firstIndex(where:{$0.id==id}) else{return 0}
+        let current=playlists[i].channels
+        let oldByID=Dictionary(grouping:current.filter{ !$0.tvgID.isEmpty },by:\.tvgID)
+        let newByID=Dictionary(grouping:incoming.channels.filter{ !$0.tvgID.isEmpty && !$0.url.isEmpty },by:\.tvgID)
+        let oldByName=Dictionary(grouping:current,by:{ $0.name.trimmingCharacters(in:.whitespaces).lowercased() })
+        let newByName=Dictionary(grouping:incoming.channels.filter{ !$0.url.isEmpty },by:{ $0.name.trimmingCharacters(in:.whitespaces).lowercased() })
+        var restored=0
+        for j in current.indices where current[j].url.isEmpty && current[j].needsCredentials {
+            let c=current[j],name=c.name.trimmingCharacters(in:.whitespaces).lowercased()
+            let match:Channel?
+            if !c.tvgID.isEmpty, oldByID[c.tvgID]?.count==1,newByID[c.tvgID]?.count==1 {match=newByID[c.tvgID]?.first}
+            else if !name.isEmpty,oldByName[name]?.count==1,newByName[name]?.count==1 {match=newByName[name]?.first}
+            else {match=nil}
+            guard let match else{continue}
+            playlists[i].channels[j].url=match.url;playlists[i].channels[j].headers=match.headers;playlists[i].channels[j].needsCredentials=false;restored+=1
+        }
+        return restored
+    }
     // Preserve identities on unique provider IDs / TVG IDs when signed stream URLs rotate.
     public mutating func replacePlaylist(_ incoming: Playlist, id:String) throws {
         guard let i=playlists.firstIndex(where:{$0.id==id}) else {throw VIONError.invalid("Playlist not found")}

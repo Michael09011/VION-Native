@@ -13,7 +13,7 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 | Packaging | ARM64 app and local DMG generated; ad-hoc codesign deep/strict and hdiutil verify passed. 50 native dylibs relocated. Exact binary corresponding-source review required before redistribution. |
 
 ## Architecture
-- VIONCore: playlist, profile (Keychain for flagged sensitive endpoints), bounded network/file input, legacy SQLite.
+- VIONCore: playlist, profile (alpha.3 owner-only local file; previous Keychain-backed profile preserved), bounded network/file input, legacy SQLite.
 - VIONEPGKit: XMLTV programme parsing, timeline and mapping.
 - VIONPlayerKit: cross-platform retry and frame-watch policy.
 - VIONMPVBridge / VIONMacPlayback: C and NSOpenGLView. No AVPlayer substitution.
@@ -33,3 +33,8 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 - URL/file choice in home playlist menu; channel context menu offers validated User-Agent, Referer, Origin; saved credentials remain in Keychain; cookie/authorization not accepted.
 - 22 Mac Swift Testing cases passed: Core 11, EPG 4, Player 2, Caption 5. `scripts/test-mpv-headers.sh` passed initial and repeat trials using synthetic loopback HLS, manifest and segment headers matched, subsequent channel did not inherit prior headers.
 - macOS 27.2 ARM64 DMG verified, SHA-256 `7e9e3725eb607bdf39816ee918165d6d14156bb563c155312d0eb7e59f53f8af`; user-local install and process launch verified. New UI menu and real caption/translation need user retest. No user private streams or logs in source.
+
+## alpha.3 — owner-requested local profile
+- Prior ad-hoc signature change prompted macOS login Keychain approval per protected channel. The owner asked to remove that flow. The application now uses `LocalProfileStore` and never invokes Keychain; it does not access or delete previous Keychain items. URL/header values are local plain JSON, not app-level encrypted, with POSIX owner-only file 0600 and directory 0700.
+- Synthetic migration regression preserves original bytes, channel identities, preferences, and restores redacted endpoints only on unique matches. Mac Swift Testing 23/23. Actual migration on owner Mac restored all 14/14 channel URLs, zero unresolved and original profile SHA-256 unchanged. No private URLs or metadata copied to Git.
+- ARM64 local DMG ad-hoc signature/checksum verified: `69b19802affb0377d5d9f7a464ce581eb8a078e8eeefddbff479f77a8e94e9ad`. Installed and process launch verified. Actual post-update stream playback and Apple captions remain user retest items.

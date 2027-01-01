@@ -22,20 +22,42 @@ import VIONMacPlayback
     @Published var fontSize=20.0;@Published var captionOpacity=0.75
     @Published var summary:String?
     let engine=MPVEngine();let captions=AppleCaptionController()
-    let root:URL;let profile:ProfileStore
+    let root:URL;let profile:LocalProfileStore
     var captionTask:Task<Void,Never>?
     private var profileReadable=true
     private var guideReadable=true
     var l:L10n{.init(library.language)}
     init(){
         root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("VIONNative",isDirectory:true)
-        profile=ProfileStore(url:root.appendingPathComponent("library.json"),secrets:KeychainSecrets())
+        profile=LocalProfileStore(url:root.appendingPathComponent("library-local.json"),legacyURL:root.appendingPathComponent("library.json"))
         do{library=try profile.load()}catch{profileReadable=false;self.error="Profile could not be read. Saving disabled to preserve existing data."}
         do{let guideURL=root.appendingPathComponent("guide.json");if FileManager.default.fileExists(atPath:guideURL.path){guide=try JSONDecoder().decode(Guide.self,from:BoundedData.read(guideURL,limit:128*1024*1024))}}catch{guideReadable=false;self.error="Guide could not be read. Saving disabled."}
         engine.setVolume(library.volume);engine.setDecoder(library.decoder);engine.reconnect=library.reconnect
         engine.onPlaying={[weak self] ch in guard let self else{return};self.library.changeChannel(ch.id){$0.watched=Date()};self.save();if self.captionEnabled && !self.captions.running{self.startCaptions()}}
+        if profileReadable && library.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty}) {
+            Task { await recoverEndpoints() }
+        }
     }
-    func save(){guard profileReadable else{return};do{try profile.save(library)}catch{self.error="Unable to save profile. Existing file preserved; check Keychain."}}
+    func recoverEndpoints() async {
+        guard !working else{return};working=true;defer{working=false}
+        let sources=library.playlists.filter{$0.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty})}
+        for source in sources {
+            do {
+                let incoming:Playlist
+                if source.kind=="remote",let url=URL(string:source.location),!PlaylistParser.address(source.location,webOnly:true).isEmpty {
+                    let (bytes,base)=try await LimitedDownload(limit:PlaylistParser.limit).fetch(url)
+                    incoming=try await Task.detached{try PlaylistParser.parse(bytes,name:source.name,base:base)}.value
+                } else if source.kind=="local",!source.location.isEmpty {
+                    let file=URL(fileURLWithPath:source.location)
+                    incoming=try await Task.detached{try PlaylistParser.parse(BoundedData.read(file,limit:PlaylistParser.limit),name:source.name)}.value
+                } else {continue}
+                library.restoreMissingEndpoints(from:incoming,id:source.id)
+            } catch {continue}
+        }
+        save()
+        if library.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty}){error=l.t("oldEndpointMissing")}
+    }
+    func save(){guard profileReadable else{return};do{try profile.save(library)}catch{self.error="Unable to save profile. Existing file preserved; check local storage permissions."}}
     func saveGuide(){guard guideReadable else{return};do{try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);let u=root.appendingPathComponent("guide.json");try JSONEncoder().encode(guide).write(to:u,options:.atomic);try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:u.path)}catch{self.error="Unable to save guide"}}
     func add(_ playlist:Playlist){library.playlists.append(playlist);sourceID=playlist.id;route="all";save()}
     func importFile(_ url:URL,epg:Bool){
@@ -169,7 +191,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.2 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.3 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -254,7 +276,7 @@ struct RootView:View {
     }}}
     private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(captions.status).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
     private var settings:some View{ScrollView{VStack(alignment:.leading,spacing:16){
-        VIONCard{VStack(alignment:.leading){Picker("Language",selection:$m.library.language){Text("한국어").tag("ko");Text("English").tag("en");Text("日本語").tag("ja")}.onChange(of:m.library.language){_,_ in m.save()};Picker("Decoder",selection:$m.library.decoder){Text("Auto · VideoToolbox").tag(DecoderMode.automatic);Text("Hardware only").tag(DecoderMode.hardwareOnly);Text("Software").tag(DecoderMode.software)}.onChange(of:m.library.decoder){_,v in engine.setDecoder(v);m.save()};Toggle("Reconnect",isOn:$m.library.reconnect).onChange(of:m.library.reconnect){_,v in engine.reconnect=v;m.save()};Button(l.t("importLegacy")){m.importLegacy()}}}
+        VIONCard{VStack(alignment:.leading){Picker("Language",selection:$m.library.language){Text("한국어").tag("ko");Text("English").tag("en");Text("日本語").tag("ja")}.onChange(of:m.library.language){_,_ in m.save()};Picker("Decoder",selection:$m.library.decoder){Text("Auto · VideoToolbox").tag(DecoderMode.automatic);Text("Hardware only").tag(DecoderMode.hardwareOnly);Text("Software").tag(DecoderMode.software)}.onChange(of:m.library.decoder){_,v in engine.setDecoder(v);m.save()};Toggle("Reconnect",isOn:$m.library.reconnect).onChange(of:m.library.reconnect){_,v in engine.reconnect=v;m.save()};Button(l.t("importLegacy")){m.importLegacy()};if m.library.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty}){Button(l.t("recoverEndpoints")){Task{await m.recoverEndpoints()}}.disabled(m.working)}}}
         VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(captions.status).foregroundStyle(VIONTheme.muted)
             Picker(l.t("captionSource"),selection:$m.sourceLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Picker(l.t("captionTarget"),selection:$m.targetLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
