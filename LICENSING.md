@@ -2,9 +2,9 @@
 
 VION Native is GPL-3.0-or-later. See [LICENSE](LICENSE). Adapted vo code retains its MIT notice. The separate Python/Windows VION project is not bundled with this app.
 
-## Public macOS package 1.0.0
+## Public macOS package 1.0.1
 
-The arm64 DMG dynamically links libmpv/FFmpeg and their native dependency closure. The exact installed Homebrew formula recipes, upstream corresponding source archives, resource archives, patches, notices, bottle SBOMs and source checksums are provided separately at no charge on the **same [v1.0.0 release page](https://github.com/Michael09011/VION-Native/releases/tag/v1.0.0)**. See the archive `VION-Native-1.0.0-native-sources.tar.gz` and the bundled `Resources/native-source-notices`. These components retain their own licenses; the GPL-3.0-or-later license of VION does not supersede them. Homebrew formula recipes are provided under Homebrew core's BSD-2-Clause license. FFmpeg 9.1 has --enable-gpl and --enable-version3; no --enable-nonfree.
+The arm64 DMG dynamically links libmpv/FFmpeg and their native dependency closure. The exact installed Homebrew formula recipes, upstream corresponding source archives, resource archives, patches, notices, bottle SBOMs and source checksums are provided separately at no charge on the **same [v1.0.1 release page](https://github.com/Michael09011/VION-Native/releases/tag/v1.0.1)**. See the archive `VION-Native-1.0.1-native-sources.tar.gz` and the bundled `Resources/native-source-notices`. These components retain their own licenses; the GPL-3.0-or-later license of VION does not supersede them. Homebrew formula recipes are provided under Homebrew core's BSD-2-Clause license. FFmpeg 9.1 has --enable-gpl and --enable-version3; no --enable-nonfree.
 
 The source archive preserves the actual build recipes from the installed bottles and their SHA-256-verified upstream source packages, pinned Git revision archives, exact glib formula patch, and native binary input hashes. The app source and build/relocation scripts are in the repository tag. General-purpose tools and OS libraries are obtained separately. Source archive availability must be maintained alongside corresponding binary distribution.
 

@@ -1,11 +1,11 @@
-## 1.0.1 development (not released)
+## 1.0.1 — 2027-01-02
 - Feature parity audit and release quality gates. Separate development branch; 1.0.0 release unchanged.
 - Playlist refresh, automatic schedule, URL edit, duplicate detection, preserved inactive channel identities/custom settings.
 - Multi-source EPG, transactional cache, manual mapping and efficient timeline.
 - libmpv playback controls, tracks, external subtitles, timing, reconnect, watchdog, sleep/network handling.
 - On-device caption display preferences, bounded timing and lifecycle cleanup; local settings backup/import/reset, adaptive theme, three-language UI.
 - GitHub release updater with optional daily stable check, manual download, progress/cancellation, dual SHA-256 verification and manual DMG opening.
-- Mac 73/73 tests; Linux final 68 passed, 1 Mac-only skipped; actual M1 synthetic H.264/HEVC, Japanese speech/Korean translation and isolated transport recovery verified. Remaining release gates prohibit stable publication. Fixed Linux-specific CRLF manifest parsing and revalidated on both platforms.
+- Mac 73/73 tests; Linux final 68 passed, 1 Mac-only skipped; actual M1 synthetic H.264/HEVC, Japanese speech/Korean translation and isolated transport recovery verified. Release scope: macOS 27.2+ ARM64 only, with explicit owner approval after the evaluation. macOS 26.x, all protocol/codec combinations, long-duration soak, physical sleep/wake and notarization remain unverified. Fixed Linux-specific CRLF manifest parsing and revalidated on both platforms.
 
 # Changelog
 

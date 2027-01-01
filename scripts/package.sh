@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/build.sh
 source scripts/macos-pkgconfig.sh
+version="$(plutil -extract CFBundleShortVersionString raw Apps/macOS/Info.plist)"
+min_os="$(plutil -extract LSMinimumSystemVersion raw Apps/macOS/Info.plist)"
 bin="$(swift build --arch arm64 -c release --show-bin-path)/VIONNative"
 [[ -x "$bin" ]]
 out="$PWD/.native-dist"
@@ -22,15 +24,15 @@ mv "$app/Contents/Frameworks.licenses" "$app/Contents/Resources/mpv.licenses"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp -R docs/third-party "$app/Contents/Resources/"
 if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
-  python3 scripts/verify-release-materials.py "$VION_NATIVE_SOURCE_MATERIALS" "$app/Contents/Resources/mpv.licenses" "$app/Contents/Resources/native-source-notices"
+  python3 scripts/verify-release-materials.py "$VION_NATIVE_SOURCE_MATERIALS" "$app/Contents/Resources/mpv.licenses" "$app/Contents/Resources/native-source-notices" --release-version "$version"
 fi
 while IFS= read -r -d '' m; do
   [[ "$(lipo -archs "$m")" == *arm64* ]] || exit 1
   # Deployment target is a property of every Mach-O, not just Info.plist.
-  # A local evaluation may run on a newer host; a public macOS 26+ bundle may not.
+  # A public bundle may not require an OS newer than its declared minimum.
   minos="$(otool -l "$m" | awk '/cmd LC_BUILD_VERSION/{seen=1;next} seen && /minos /{print $2;seen=0;exit} /cmd LC_VERSION_MIN_MACOSX/{legacy=1;next} legacy && /version /{print $2;exit}')"
-  if [[ -z "$minos" ]] || ! python3 -c 'import sys; p=tuple(map(int,sys.argv[1].split("."))); sys.exit(0 if (p+(0,0,0))[:3] <= (26,0,0) else 1)' "$minos"; then
-    echo "Compatibility warning: $(basename "$m") minimum macOS ${minos:-unknown}, expected <=26.0."
+  if [[ -z "$minos" ]] || ! python3 -c 'import sys; p=lambda v:(tuple(map(int,v.split(".")))+(0,0,0))[:3]; sys.exit(0 if p(sys.argv[1]) <= p(sys.argv[2]) else 1)' "$minos" "$min_os"; then
+    echo "Compatibility warning: $(basename "$m") minimum macOS ${minos:-unknown}, expected <=$min_os."
     if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
       echo "Public packaging blocked: rebuild compatible native dependencies."; exit 1
     fi
@@ -42,7 +44,7 @@ done < <(find "$app/Contents/Frameworks" "$app/Contents/MacOS" -type f -print0)
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/Applications"
-dmg="$out/VION-Native-1.0.1-arm64.dmg"
+dmg="$out/VION-Native-$version-arm64.dmg"
 [[ ! -e "$dmg" ]] || { echo "Existing DMG preserved. Move it before packaging again."; exit 1; }
 hdiutil create -volname "VION Native" -srcfolder "$stage" -format UDZO "$dmg"
 hdiutil verify "$dmg"

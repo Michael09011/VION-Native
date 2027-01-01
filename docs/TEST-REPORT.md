@@ -43,3 +43,9 @@ Linux exact-commit core test; ARM64 Release packaging/QA GUI; physical codec/fal
 - Linux corrected source: **68 passed, 0 failed, 1 skipped** (real local profile is Mac-only, never copied to Linux), 6/6 updater tests; 10,000-channel merge 2.088s; loopback failures retained prior data. macOS corrected source: **73/73** including actual Apple translations, actual existing-profile roundtrip, and strict LF/CRLF manifests. No other functionality changed.
 
 Final corrected local DMG: 32708851 bytes; SHA-256 `22b25670fce58718186a5fd97572830b1895e06857746e900aa759a98be92408`. Verified hdiutil and read-only mount, deep ad-hoc signature and ARM64. Previous candidate checksum superseded; not publicly distributed or installed.
+
+## Official package scope (owner approved 01:01 KST)
+The official package declares **macOS 27.2+ ARM64**. Every Mach-O minimum OS was checked against the declared minimum. 50 native libraries, 42 exact formulae and 54 upstream source/patch artifacts matched the prior published closure. Source hashes, bundled corresponding-source notices, deep ad-hoc signature, read-only DMG mount and SHA256 verified. Unnotarized; macOS 26/Intel, physical sleep/wake, prolonged live playback and exhaustive codec coverage are not claimed.
+
+9b81a942d1392b76e0ba69eec897008e67f3a0be9d0a681892fb8ea637349607  VION-Native-1.0.1-arm64.dmg
+19bb0062e8fdce82aad693c641a6ec211b8b036a68fe48ab9774fb0c80ed171a  VION-Native-1.0.1-native-sources.tar.gz

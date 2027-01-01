@@ -9,7 +9,8 @@ def digest(path):
 
 def read(path):return json.loads(path.read_text())
 def fail(msg):raise SystemExit(msg)
-def verify(materials,packaged,output):
+def verify(materials,packaged,output,version):
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version):fail("Invalid release version")
     rows=read(packaged/"native-provenance.json")["libraries"]
     previous=read(materials/"native-provenance.json")["libraries"]
     signature=lambda rows: sorted((x["formula"],x["formula_version"],x["dylib"],x["input_sha256"]) for x in rows)
@@ -47,15 +48,16 @@ def verify(materials,packaged,output):
         shutil.copyfile(materials/f,output/f)
     shutil.copyfile(packaged/"native-provenance.json",output/"native-provenance.json")
     (output/"CORRESPONDING-SOURCE.txt").write_text(
-        "VION Native 1.0.0, GPL-3.0-or-later.\n"
+        f"VION Native {version}, GPL-3.0-or-later.\n"
         "App source, complete native dependency source materials, patches, exact installed Homebrew build recipes, "
         "notices and source hashes are available free of charge with the same release:\n"
-        "https://github.com/Michael09011/VION-Native/releases/tag/v1.0.0\n"
-        "Native source archive: VION-Native-1.0.0-native-sources.tar.gz\n"
+        f"https://github.com/Michael09011/VION-Native/releases/tag/v{version}\n"
+        f"Native source archive: VION-Native-{version}-native-sources.tar.gz\n"
         "The libraries are dynamically linked. See the release source archive and LICENSING.md for rebuild/relink instructions.\n")
     print(f"Verified {len(rows)} bundled libraries, {len(formulas)} formulae, {len(sources)} source/patch artifacts")
 
 if __name__=="__main__":
     p=argparse.ArgumentParser()
     p.add_argument("materials",type=Path);p.add_argument("packaged",type=Path);p.add_argument("output",type=Path)
-    a=p.parse_args();verify(a.materials,a.packaged,a.output)
+    p.add_argument("--release-version",required=True)
+    a=p.parse_args();verify(a.materials,a.packaged,a.output,a.release_version)
