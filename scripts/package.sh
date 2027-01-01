@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Local evaluation only: do not distribute until exact dependency source/license review.
+# Default is local evaluation. Public package requires matching source materials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 scripts/build.sh
@@ -21,6 +21,9 @@ install_name_tool -change "$lib" "@executable_path/../Frameworks/$(basename "$li
 mv "$app/Contents/Frameworks.licenses" "$app/Contents/Resources/mpv.licenses"
 cp LICENSE "$app/Contents/Resources/LICENSE"
 cp -R docs/third-party "$app/Contents/Resources/"
+if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
+  python3 scripts/verify-release-materials.py "$VION_NATIVE_SOURCE_MATERIALS" "$app/Contents/Resources/mpv.licenses" "$app/Contents/Resources/native-source-notices"
+fi
 while IFS= read -r -d '' m; do
   [[ "$(lipo -archs "$m")" == *arm64* ]] || exit 1
   otool -L "$m" | tail -n +2 | awk '{print $1}' | while read -r dep; do
@@ -30,9 +33,13 @@ done < <(find "$app/Contents/Frameworks" "$app/Contents/MacOS" -type f -print0)
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/Applications"
-dmg="$out/VION-Native-1.0.0-alpha.8-arm64.dmg"
+dmg="$out/VION-Native-1.0.0-arm64.dmg"
 [[ ! -e "$dmg" ]] || { echo "Existing DMG preserved. Move it before packaging again."; exit 1; }
 hdiutil create -volname "VION Native" -srcfolder "$stage" -format UDZO "$dmg"
 hdiutil verify "$dmg"
 (cd "$out"; shasum -a 256 "$(basename "$dmg")" > "$(basename "$dmg").sha256")
-echo "Local test DMG: $dmg (not approved for redistribution)"
+if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
+  echo "Release candidate DMG: $dmg (matched source materials; publish alongside source archive)"
+else
+  echo "Local test DMG: $dmg (not approved for redistribution)"
+fi

@@ -1,17 +1,17 @@
-# 프로젝트 라이선스 및 배포 안내
+# Licensing and source availability
 
-## VION 본체 소스 코드
+VION Native is GPL-3.0-or-later. See [LICENSE](LICENSE). Adapted vo code retains its MIT notice. The separate Python/Windows VION project is not bundled with this app.
 
-VION 자체 소스 코드는 Free Software Foundation이 발행한 **GNU General Public License 버전 3 또는 (사용자의 선택에 따라) 그 이후 버전**에 따라 사용·수정·재배포할 수 있습니다. SPDX 식별자는 `GPL-3.0-or-later`입니다. 적용 조건은 [LICENSE](LICENSE)의 GNU GPLv3 전문을 참고하세요. VION은 상품성 또는 특정 목적에의 적합성에 대한 묵시적 보증을 포함하여 어떠한 보증도 없이 제공됩니다.
+## Public macOS package 1.0.0
 
-## 외부 구성 요소와 DMG
+The arm64 DMG dynamically links libmpv/FFmpeg and their native dependency closure. The exact installed Homebrew formula recipes, upstream corresponding source archives, resource archives, patches, notices, bottle SBOMs and source checksums are provided separately at no charge on the **same [v1.0.0 release page](https://github.com/Michael09011/VION-Native/releases/tag/v1.0.0)**. See the archive `VION-Native-1.0.0-native-sources.tar.gz` and the bundled `Resources/native-source-notices`. These components retain their own licenses; the GPL-3.0-or-later license of VION does not supersede them. Homebrew formula recipes are provided under Homebrew core's BSD-2-Clause license. FFmpeg 9.1 has --enable-gpl and --enable-version3; no --enable-nonfree.
 
-VION은 libmpv, FFmpeg, Qt for Python 등 외부 구성 요소를 사용합니다. 각 구성 요소에는 해당 프로젝트 및 배포 빌드에 적용되는 자체 라이선스가 있습니다. VION 본체의 라이선스 상태는 외부 구성 요소의 라이선스를 변경하지 않습니다.
+The source archive preserves the actual build recipes from the installed bottles and their SHA-256-verified upstream source packages, pinned Git revision archives, exact glib formula patch, and native binary input hashes. The app source and build/relocation scripts are in the repository tag. General-purpose tools and OS libraries are obtained separately. Source archive availability must be maintained alongside corresponding binary distribution.
 
-- [외부 구성 요소와 라이선스 고지](THIRD_PARTY_NOTICES.md)
-- [ARM64 빌드 및 검증 방법](docs/build-macos.md)
-- [FFmpeg 라이선스·배포 안내](https://ffmpeg.org/legal.html)
+## Rebuild or relink
+- Build VION on Apple Silicon using Swift 6 CLT, Homebrew and the scripts in [BUILD.md](docs/swift-native/BUILD.md). For matching native libraries, use the exact sources and recipe build instructions in the native-source archive; apply the included patches and resources, recipe modifications and configuration arguments. Use compatible target SDK/compiler and dependency versions from the bottle SBOMs.
+- VION uses shared dylibs and does not prohibit modification or reverse engineering for debugging modified libraries. A modified ABI-compatible dylib can be rebuilt and substituted in a **copy** of the app bundle under `Contents/Frameworks`; preserve the install name/dependency paths using `scripts/bundle_mpv.py`, then sign the modified copy locally with the standard system-supported code-signing process. No nonreplaceable private signing key or app-level verification blocks this.
+- The distributed binary is ad-hoc signed, not Developer ID-notarized; if the system blocks installation, prefer building your own local copy. No bypass of operating system security is required or included.
+- `scripts/package.sh` always defaults to local-only packaging. To create a candidate for public distribution, provide the matching extracted source materials directory via `VION_NATIVE_SOURCE_MATERIALS`; the script verifies the exact closure and source hashes and adds notices. Always provide the matching source archive with the binary.
 
-DMG의 구성 요소 목록과 고지는 배포 조건 검토에 사용하는 자료입니다. 이 문서는 해당 바이너리의 대응 소스 제공, 고지, 재링크 등 필요한 의무가 모두 충족되었다는 확인을 의미하지 않습니다.
-
-신규 태그에서 macOS DMG가 자동으로 공개되는 절차는 별도 배포 검증이 완료되기 전까지 중단합니다. CI는 DMG를 러너 안에서만 검증하고 의존성 목록·검증용 해시·VION 본체 소스 ZIP만 업로드합니다. 이 자료는 의존성의 대응 소스를 대체하지 않습니다. 기존 릴리즈에 필요한 자료를 복원하는 절차와 재개 기준은 [macOS 배포 검토](docs/macos-release-source.md)를 참고하세요.
+This is a technical source/provenance review, not a legal opinion or assurance of patent licensing for all uses, platforms and jurisdictions.

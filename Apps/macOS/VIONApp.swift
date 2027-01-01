@@ -313,7 +313,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.8 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{

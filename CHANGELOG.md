@@ -1,3 +1,18 @@
+# Changelog
+
+## 1.0.0 — 2027-01-02
+First official VION Native release, following user validation of alpha.8 on an M1 Mac.
+- SwiftUI/AppKit native ARM64 player, libmpv/FFmpeg, VideoToolbox, video-only fullscreen, real user-provided playlists and XMLTV EPG.
+- On-device Japanese speech and Korean translation confirmed by user; selectable sentence and immediate translation, explicit language asset preparation, bilingual overlay and caption export.
+- 29/29 macOS tests passed on alpha.8; 1.0.0 revalidates the release build.
+- No account, ads, paid API, external AI, bundled television channels, or GitHub Actions.
+- macOS 27.2 Apple Silicon is the verified environment; source targets 26+, packaged dependencies may need 27.2. Other OS versions, languages, protocols, long-session performance and all listed edge cases are not fully verified. See STATUS.md.
+- Existing VION Python/Windows remains a separate project.
+
+## 1.0.0-alpha.8 — 2027-01-01
+- Sentence grouping and immediate mode selection; 29/29 native regression tests and synthetic Apple translation A/B. Owner confirmed improved broadcast caption experience.
+- Local-only profile preserved.
+
 ## 1.0.0-alpha.7 — 2027-01-01
 - Generate current violet V brand icon with reproducible vector AppKit renderer, embedded 1024px ICNS.
 - Translation preparation first tries local synthetic translation; show checking, Apple system preparation, elapsed seconds, long wait, ready, failed and cancellation status. No made-up download percentage; system-managed download progress unavailable.

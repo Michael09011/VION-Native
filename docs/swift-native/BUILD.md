@@ -11,3 +11,6 @@ Linux: Swift 6+; zlib development headers, SQLite runtime, Python3 for synthetic
 
 ## Translation assets when the GUI reports not installed
 If the installed-source CLI probe succeeds but the actual VION app reports missing models, check the macOS System Settings → General → Language & Region → Translation Languages panel. On the owner's macOS 27.2, Japanese and Korean both initially displayed Download despite the earlier standalone API probe reporting installed. Triggering the Japanese download from System Settings started both language assets; both subsequently displayed Remove, and the existing VION alpha.7 window showed Translation model ready. System-wide On-Device Mode was not changed. Actual broadcast translation remains a separate validation. [Apple support](https://support.apple.com/en-sg/guide/mac-help/mchldd8b3c15/mac).
+
+## Public release source materials
+The public 1.0.0 release is accompanied by an exact-version source, patch, recipe, notice and bottle SBOM archive. Extract it and specify the resulting materials directory with VION_NATIVE_SOURCE_MATERIALS when running scripts/package.sh. A closure/hash mismatch stops packaging. Source-only local builds use installed Homebrew libraries; do not redistribute a different binary closure without the matching source materials.
