@@ -73,6 +73,7 @@ import VIONPlayerKit
     let engine:MPVEngine
     private var clock:Timer?
     private var ready=false
+    private var wasVisible=true
     init(engine:MPVEngine){
         self.engine=engine
         let attributes:[NSOpenGLPixelFormatAttribute]=[NSOpenGLPixelFormatAttribute(NSOpenGLPFAOpenGLProfile),NSOpenGLPixelFormatAttribute(NSOpenGLProfileVersion3_2Core),NSOpenGLPixelFormatAttribute(NSOpenGLPFAColorSize),24,NSOpenGLPixelFormatAttribute(NSOpenGLPFADoubleBuffer),NSOpenGLPixelFormatAttribute(NSOpenGLPFAAccelerated),0]
@@ -81,7 +82,7 @@ import VIONPlayerKit
     }
     required init?(coder:NSCoder){nil}
     override func prepareOpenGL(){
-        super.prepareOpenGL();openGLContext?.makeCurrentContext()
+        clock?.invalidate();super.prepareOpenGL();openGLContext?.makeCurrentContext()
         ready=engine.initializeRenderer()
         var swap:GLint=1;openGLContext?.setValues(&swap,for:.swapInterval)
         clock=Timer.scheduledTimer(withTimeInterval:1.0/60,repeats:true){[weak self] _ in Task{@MainActor in self?.render(force:false)}}
@@ -91,13 +92,15 @@ import VIONPlayerKit
     private func render(force:Bool){guard ready,window != nil,let ctx=openGLContext else{return};ctx.makeCurrentContext();let b=convertToBacking(bounds)
         if engine.draw(width:Int(b.width),height:Int(b.height),force:force){ctx.flushBuffer()}
     }
+    func visibilityChanged(_ visible:Bool){if visible && !wasVisible{render(force:true)};wasVisible=visible}
     func dispose(){clock?.invalidate();clock=nil;openGLContext?.makeCurrentContext();if ready{engine.releaseRenderer()};ready=false}
 }
 public struct MPVVideoView:NSViewRepresentable {
     public let engine:MPVEngine
-    public init(engine:MPVEngine){self.engine=engine}
+    public let isVisible:Bool
+    public init(engine:MPVEngine,isVisible:Bool=true){self.engine=engine;self.isVisible=isVisible}
     public func makeNSView(context:Context)->NSView{VideoSurface(engine:engine)}
-    public func updateNSView(_ nsView:NSView,context:Context){}
+    public func updateNSView(_ nsView:NSView,context:Context){(nsView as? VideoSurface)?.visibilityChanged(isVisible)}
     public static func dismantleNSView(_ nsView:NSView,coordinator:()){(nsView as? VideoSurface)?.dispose()}
 }
 #endif

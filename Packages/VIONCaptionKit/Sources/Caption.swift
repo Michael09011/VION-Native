@@ -14,8 +14,9 @@ public struct CaptionPresentation: Equatable, Sendable {
         live=latest?.id == paired?.id ? nil:latest
     }
 }
+public enum CaptionTranslationError:Error,Sendable {case modelNotInstalled}
 public struct CaptionTranslationStats: Equatable, Sendable {
-    public let completed:Int, failed:Int, pending:Int
+    public let completed:Int, failed:Int, pending:Int, missingModel:Int
 }
 public enum CaptionFormat:String,Sendable,CaseIterable{case txt,srt,vtt}
 public enum CaptionExport {
@@ -36,12 +37,12 @@ public actor CaptionPipeline {
     private var cues:[CaptionCue]=[]
     private var draft:CaptionCue?
     private var jobs:[UUID:Task<Void,Never>]=[:]
-    private var translatedCount=0,translationFailureCount=0
+    private var translatedCount=0,translationFailureCount=0,missingModelCount=0
     private let maxCues:Int,maxPending:Int
     public init(maxCues:Int=1500,maxPending:Int=4){self.maxCues=max(1,maxCues);self.maxPending=max(1,maxPending)}
-    @discardableResult public func switchChannel()->UInt64{generation &+= 1;for job in jobs.values{job.cancel()};jobs.removeAll();cues.removeAll();draft=nil;translatedCount=0;translationFailureCount=0;return generation}
+    @discardableResult public func switchChannel()->UInt64{generation &+= 1;for job in jobs.values{job.cancel()};jobs.removeAll();cues.removeAll();draft=nil;translatedCount=0;translationFailureCount=0;missingModelCount=0;return generation}
     public func snapshot()->[CaptionCue]{cues+(draft.map{[$0]} ?? [])}
-    public func translationStats()->CaptionTranslationStats{.init(completed:translatedCount,failed:translationFailureCount,pending:jobs.count)}
+    public func translationStats()->CaptionTranslationStats{.init(completed:translatedCount,failed:translationFailureCount,pending:jobs.count,missingModel:missingModelCount)}
     public func submit(_ cue:CaptionCue,generation token:UInt64,source:String,target:String,translator:(any CaptionTranslator)?=nil,refiner:(any CaptionRefiner)?=nil){
         guard token==generation,cue.start.isFinite,cue.end.isFinite,cue.end>=cue.start,!cue.original.isEmpty else{return}
         if !cue.final {draft=cue;return}
@@ -52,7 +53,7 @@ public actor CaptionPipeline {
         jobs[key]=Task{
             if let translator, source != target, !Task.isCancelled {
                 do{let text=try await translator.translate(original,source:source,target:target);if !Task.isCancelled && token==generation && !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{apply(key,token:token,translated:text,corrected:nil);translatedCount+=1}}
-                catch{if !Task.isCancelled && token==generation{translationFailureCount+=1}}
+                catch{if !Task.isCancelled && token==generation{translationFailureCount+=1;if case CaptionTranslationError.modelNotInstalled=error{missingModelCount+=1}}}
             }
             if let refiner,!Task.isCancelled,let text=try? await refiner.refine(original){apply(key,token:token,translated:nil,corrected:text)}
             finish(key,token:token)

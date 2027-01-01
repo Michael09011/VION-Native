@@ -49,3 +49,9 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 - Owner screenshot confirmed live Japanese SpeechTranscriber output with asset installed. Actual Apple Translation direct ja-JP→ko-KR synthetic sentence translated correctly. Previous overlay picked the newest draft and hid the completed earlier translation; presentation now pairs a recent finalized translation with its original and shows next partial separately.
 - Synthetic integration test through actual installed Apple translator, live draft presentation and pipeline passed in 3.302 seconds; 25/25 Mac tests with opt-in Apple translation enabled. This is not yet proof of real broadcast translation after update.
 - Existing VION icon reused from owner's existing app, 1024px ICNS, Info.plist resource and installed app verified. macOS 27.2 ARM64 DMG SHA256 `7075279e3d02e0d3e06686fcad29b9aa7d604e53ec8a537c46fcdb378fd76437`; signed local app launched.
+
+## alpha.6 — translation availability, renderer lifetime, app icon
+- Owner reported live speech recognized while app showed model missing although synthetic Apple Translation passed. Use installed-only translation request as source of truth, with one base-locale fallback and explicit `TranslationError.notInstalled` classification. Added user-initiated Apple `translationTask`/`prepareTranslation` on-screen and settings. No automatic downloads/external AI.
+- `MPVVideoView` stays mounted across routes instead of destroying/recreating the render context; redraw when shown. User-reported navigation defect requires physical video retest.
+- Existing icon inspected as actual VION V graphic; app delegate sets icon at launch; targeted registration, no system cache clearing.
+- Mac 25/25 including actual Apple translator pipeline passed. Local verified DMG SHA256 `9aac713ca2a7aff949593f10fb37284180a9e9be900c99b7c84fe599f8110675`; installed and process launched. User data untouched.

@@ -95,13 +95,20 @@ public actor AppleCaptionTranslator:CaptionTranslator{
         if source==target{return text}
         while busy{try Task.checkCancellation();try await Task.sleep(for:.milliseconds(20))}
         busy=true;defer{busy=false}
-        if pair != source+":"+target || session==nil{
-            guard await Self.installed(source:source,target:target) else{throw AppleCaptionError.noTranslation}
-            session=TranslationSession(installedSource:Locale.Language(identifier:source),target:Locale.Language(identifier:target))
-            pair=source+":"+target
+        let key=source+":"+target
+        if pair != key || session==nil{
+            // The installed-source initializer cannot request a model download. Availability can be stale across app sessions; actual translation is authoritative.
+            session=TranslationSession(installedSource:Locale.Language(identifier:source),target:Locale.Language(identifier:target));pair=key
         }
         guard let session else{throw AppleCaptionError.noTranslation}
-        let response=try await session.translate(text);try Task.checkCancellation();return response.targetText
+        do{let response=try await session.translate(text);try Task.checkCancellation();return response.targetText}
+        catch TranslationError.notInstalled {
+            let baseSource=String(source.split(separator:"-").first ?? Substring(source)),baseTarget=String(target.split(separator:"-").first ?? Substring(target))
+            guard baseSource != source || baseTarget != target else{throw CaptionTranslationError.modelNotInstalled}
+            let fallback=TranslationSession(installedSource:Locale.Language(identifier:baseSource),target:Locale.Language(identifier:baseTarget))
+            do{let response=try await fallback.translate(text);try Task.checkCancellation();self.session=fallback;return response.targetText}
+            catch TranslationError.notInstalled {throw CaptionTranslationError.modelNotInstalled}
+        }
     }
 }
 public actor AppleContextRefiner:CaptionRefiner {
@@ -168,10 +175,10 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
             let pair=AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy:.bufferingNewest(32));input=pair.continuation
             let scoped=OwnProcessTap();tap=scoped
             try scoped.start{[weak self] in Task{@MainActor in guard let self,self.generation==token else{return};await self.stop();self.status="Audio tap stopped: buffer overload or output changed";self.runtimeState = .failed}}
-            let canTranslate=source != target ? await AppleCaptionTranslator.installed(source:source,target:target):false
+            let canTranslate=source != target
             guard !Task.isCancelled,token==generation else{return}
             let translator=canTranslate ? AppleCaptionTranslator():nil
-            translationState = source==target ? .off : canTranslate ? .waiting : .unavailable
+            translationState = canTranslate ? .waiting : .off
             let refiner=correct && SystemLanguageModel.default.isAvailable ? AppleContextRefiner():nil
             let pipeline=self.pipeline
             consumer=Task{
@@ -208,7 +215,7 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
                 if generation==token {
                     current=cues
                     if running && !cues.isEmpty{runtimeState = .recognized;status=stats.completed>0 ? "Speech and translation received":"Speech received"}
-                    if canTranslate{translationState=stats.completed>0 ? .translated : stats.pending>0 ? .working : stats.failed>0 ? .failed : .waiting}
+                    if canTranslate{translationState=stats.completed>0 ? .translated : stats.pending>0 ? .working : stats.missingModel>0 ? .unavailable : stats.failed>0 ? .failed : .waiting}
                 }
                 try? await Task.sleep(for:.milliseconds(150))
             }}

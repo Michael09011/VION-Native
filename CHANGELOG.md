@@ -1,3 +1,9 @@
+## 1.0.0-alpha.6 — 2027-01-01
+- Installed-source translation attempts are authoritative; remove preemptive availability rejection, retry base-locale identifiers on actual not-installed error and report not-installed only on such an error. Explicit Apple translation preparation button and language-selection restart.
+- Keep live libmpv rendering surface mounted on settings/home/guide routes; force redraw when shown again.
+- VION app delegate explicitly applies existing icon; targeted LaunchServices registration on local install.
+- Mac tests 25/25 including actual Apple Translation integration. DMG/checksum, code signature, process launch verified. Physical UI/navigation and live simultaneous translation remain for user retest.
+
 ## 1.0.0-alpha.5 — 2027-01-01
 - Preserve the latest matching translated final utterance while the next partial speech result arrives; show current draft separately and expire stale pairs. Translation progress/error status exposed.
 - Owner confirmed live Japanese recognition. Actual Apple Translation requests for synthetic ja-JP→ko-KR succeeded; real translator through CaptionPipeline and next-draft presentation passed in 3.302 seconds. Live translation display still requires owner retest.

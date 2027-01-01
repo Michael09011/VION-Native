@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 import AppKit
+@preconcurrency import Translation
 import UniformTypeIdentifiers
 import VIONCore
 import VIONEPGKit
@@ -109,7 +110,13 @@ import VIONMacPlayback
     var filtered:[Channel]{library.filtered(search:search,country:country.isEmpty ? nil:country,category:category.isEmpty ? nil:category,playlistID:route=="all" ? sourceID:nil,favoritesOnly:route=="favorites",recentOnly:route=="recent")}
     func now(_ c:Channel)->Programme?{guide.current(c)}
 }
+@MainActor final class VIONApplicationDelegate:NSObject,NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification:Notification){
+        if let url=Bundle.main.url(forResource:"VION",withExtension:"icns"),let icon=NSImage(contentsOf:url){NSApplication.shared.applicationIconImage=icon}
+    }
+}
 @main struct VIONApp:App {
+    @NSApplicationDelegateAdaptor(VIONApplicationDelegate.self) private var appDelegate
     @StateObject private var model=VIONModel()
     var body:some Scene{
         Window("VION · Watch beyond.",id:"main"){RootView(m:model,engine:model.engine,captions:model.captions).frame(minWidth:980,minHeight:650).preferredColorScheme(.dark)}
@@ -133,6 +140,8 @@ import VIONMacPlayback
     @Published var headerUA = ""
     @Published var headerReferer = ""
     @Published var headerOrigin = ""
+    @Published var translationConfig:TranslationSession.Configuration?
+    @Published var preparingTranslation=false
     @Published var playerFullscreen=false
     @Published var fullscreenControls=false
     var enteredNativeFullscreen=false
@@ -195,6 +204,11 @@ struct RootView:View {
             }
         }.padding(8).background(.black.opacity(0.8),in:RoundedRectangle(cornerRadius:8))
     }
+    private func prepareTranslationModel(){
+        guard !ui.preparingTranslation,m.sourceLanguage != m.targetLanguage else{return}
+        ui.preparingTranslation=true
+        ui.translationConfig=TranslationSession.Configuration(source:Locale.Language(identifier:m.sourceLanguage),target:Locale.Language(identifier:m.targetLanguage))
+    }
     private var l:L10n{m.l}
     var body:some View{
         HStack(spacing:0){
@@ -213,6 +227,12 @@ struct RootView:View {
         .onExitCommand{if ui.playerFullscreen{togglePlayerFullscreen()}}
         .onContinuousHover{phase in if case .active=phase,ui.playerFullscreen{ui.revealFullscreenControls()}}
         .animation(.easeInOut(duration:0.18),value:left).animation(.easeInOut(duration:0.18),value:right)
+        .translationTask(ui.translationConfig){session in
+            do{try await session.prepareTranslation();await MainActor.run{ui.preparingTranslation=false;ui.translationConfig=nil;if m.captionEnabled && engine.channel != nil{m.startCaptions()}}}
+            catch{await MainActor.run{ui.preparingTranslation=false;ui.translationConfig=nil;m.error=l.t("translationPreparationFailed")}}
+        }
+        .onChange(of:m.sourceLanguage){_,_ in if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
+        .onChange(of:m.targetLanguage){_,_ in if m.captionEnabled && engine.channel != nil{m.startCaptions()}}
         .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
         .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
         .sheet(isPresented:Binding(get:{ui.headerChannelID != nil},set:{if !$0{ui.headerChannelID=nil}})) {
@@ -243,7 +263,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.5 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.6 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -254,10 +274,16 @@ struct RootView:View {
             Button{right.toggle()}label:{Image(systemName:"sidebar.right")}.buttonStyle(.plain)
         }.padding(16)
     }
-    @ViewBuilder private var content:some View{
+    // Keep the same libmpv render surface mounted across navigation. Recreating it while audio plays can leave a black video surface.
+    private var content:some View{
+        ZStack{
+            live.opacity(m.route=="live" ? 1:0).allowsHitTesting(m.route=="live").accessibilityHidden(m.route != "live")
+            if m.route != "live"{nonLiveContent.frame(maxWidth:.infinity,maxHeight:.infinity).background(VIONTheme.background)}
+        }
+    }
+    @ViewBuilder private var nonLiveContent:some View{
         switch m.route{
         case "home":home
-        case "live":live
         case "settings":settings
         case "diagnostics":diagnostics
         case "epg":guideView
@@ -293,7 +319,7 @@ struct RootView:View {
     }
     private var live:some View{
         ZStack(alignment:.bottom){Color.black
-            if engine.channel != nil{MPVVideoView(engine:engine)}else{Text(l.t("select")).foregroundStyle(VIONTheme.muted)}
+            if engine.channel != nil{MPVVideoView(engine:engine,isVisible:m.route=="live")}else{Text(l.t("select")).foregroundStyle(VIONTheme.muted)}
             if m.captionEnabled,!captions.current.isEmpty {
                 let presentation=CaptionPresentation(cues:captions.current)
                 VStack(spacing:5){
@@ -304,7 +330,10 @@ struct RootView:View {
                     if let fresh=presentation.live {
                         Text(fresh.corrected ?? fresh.original).font(.system(size:presentation.paired==nil ? m.fontSize:m.fontSize*0.72,weight:.medium)).foregroundStyle(presentation.paired==nil ? .white:.white.opacity(0.75))
                     }
-                    if presentation.paired==nil && captions.translationState != .off {Text(l.t("trans_"+captions.translationState.rawValue)).font(.caption).foregroundStyle(.yellow)}
+                    if presentation.paired==nil && captions.translationState != .off {
+                        Text(l.t("trans_"+captions.translationState.rawValue)).font(.caption).foregroundStyle(.yellow)
+                        if captions.translationState == .unavailable || captions.translationState == .failed {Button(l.t("prepareTranslation")){prepareTranslationModel()}.buttonStyle(.borderedProminent).controlSize(.small).disabled(ui.preparingTranslation)}
+                    }
                 }.multilineTextAlignment(.center).padding(12).background(.black.opacity(m.captionOpacity),in:RoundedRectangle(cornerRadius:8)).padding(.bottom,23).padding(.horizontal,12)
             }
             if let reason=engine.failure{Text(reason).padding(10).background(VIONTheme.error.opacity(0.8),in:Capsule()).padding()}
@@ -348,6 +377,8 @@ struct RootView:View {
             Slider(value:$m.fontSize,in:14...44).help("Caption size")
             Slider(value:$m.captionOpacity,in:0.2...0.95).help("Caption background opacity")
             Button(l.t("downloadSpeech")){m.installCaptionModel()}.disabled(m.captionInstalling)
+            Button(l.t("prepareTranslation")){prepareTranslationModel()}.disabled(ui.preparingTranslation || m.sourceLanguage==m.targetLanguage)
+            if ui.preparingTranslation{ProgressView().controlSize(.small)}
             Menu(l.t("export")){ForEach(CaptionFormat.allCases,id:\.self){format in Button(format.rawValue.uppercased()){export(format)}}}
             Button(l.t("summary")){Task{do{m.summary=try await AppleContextRefiner.summarize(captions.current)}catch{m.error="On-device Foundation Models unavailable"}}};if let summary=m.summary{Text(summary).textSelection(.enabled)}
         }}
