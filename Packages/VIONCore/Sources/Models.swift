@@ -13,6 +13,13 @@ public enum VIONError: Error, LocalizedError, Equatable {
         }
     }
 }
+public struct ChannelPlaybackSelection:Codable,Hashable,Sendable{
+    public var aspect:String?
+    public var zoom:Double?
+    public var audio:String?
+    public var subtitle:String?
+    public init(aspect:String?=nil,zoom:Double?=nil,audio:String?=nil,subtitle:String?=nil){self.aspect=aspect;self.zoom=zoom;self.audio=audio;self.subtitle=subtitle}
+}
 public struct Channel: Codable, Hashable, Sendable, Identifiable {
     public var id: String
     public var name: String
@@ -31,8 +38,15 @@ public struct Channel: Codable, Hashable, Sendable, Identifiable {
     public var favorite: Bool
     public var watched: Date?
     public var needsCredentials: Bool
-    public init(id: String = UUID().uuidString, name: String, url: String, logo: String = "", category: String = "", country: String = "", description: String = "", streamType: String = "", epgID: String = "", tvgID: String = "", isLive: Bool = true, featured: Bool = false, headers: [String:String] = [:], aliases: [String] = [], favorite: Bool = false, watched: Date? = nil, needsCredentials: Bool = false) {
-        self.id=id; self.name=name; self.url=url; self.logo=logo; self.category=category; self.country=country; self.description=description; self.streamType=streamType; self.epgID=epgID; self.tvgID=tvgID; self.isLive=isLive; self.featured=featured; self.headers=headers; self.aliases=aliases; self.favorite=favorite; self.watched=watched; self.needsCredentials=needsCredentials
+    public var providerID: String?
+    public var providerHeaders: [String:String]?
+    public var manualHeaders: [String:String]?
+    public var manualHeadersPendingApproval:Bool?
+    public var providerName:String?
+    public var customName:String?
+    public var playbackSelection:ChannelPlaybackSelection?
+    public init(id: String = UUID().uuidString, name: String, url: String, logo: String = "", category: String = "", country: String = "", description: String = "", streamType: String = "", epgID: String = "", tvgID: String = "", isLive: Bool = true, featured: Bool = false, headers: [String:String] = [:], aliases: [String] = [], favorite: Bool = false, watched: Date? = nil, needsCredentials: Bool = false, providerID:String?=nil, providerHeaders:[String:String]?=nil, manualHeaders:[String:String]?=nil,manualHeadersPendingApproval:Bool?=nil,providerName:String?=nil,customName:String?=nil,playbackSelection:ChannelPlaybackSelection?=nil) {
+        self.id=id; self.name=name; self.url=url; self.logo=logo; self.category=category; self.country=country; self.description=description; self.streamType=streamType; self.epgID=epgID; self.tvgID=tvgID; self.isLive=isLive; self.featured=featured; self.headers=headers; self.aliases=aliases; self.favorite=favorite; self.watched=watched; self.needsCredentials=needsCredentials;self.providerID=providerID;self.providerHeaders=providerHeaders;self.manualHeaders=manualHeaders;self.manualHeadersPendingApproval=manualHeadersPendingApproval;self.providerName=providerName;self.customName=customName;self.playbackSelection=playbackSelection
     }
 }
 public struct Playlist: Codable, Hashable, Sendable, Identifiable {
@@ -43,9 +57,11 @@ public struct Playlist: Codable, Hashable, Sendable, Identifiable {
     public var format: String
     public var channels: [Channel]
     public var inspected: Int
+    public var duplicateCount:Int?
+    public var retiredChannels:[Channel]?
     public var skipped: Int { max(0, inspected - channels.count) }
-    public init(id: String = UUID().uuidString, name: String, kind: String = "local", location: String = "", format: String, channels: [Channel], inspected: Int) {
-        self.id=id; self.name=name;self.kind=kind; self.location=location;self.format=format;self.channels=channels;self.inspected=inspected
+    public init(id: String = UUID().uuidString, name: String, kind: String = "local", location: String = "", format: String, channels: [Channel], inspected: Int, duplicateCount:Int?=nil,retiredChannels:[Channel]?=nil) {
+        self.id=id; self.name=name;self.kind=kind; self.location=location;self.format=format;self.channels=channels;self.inspected=inspected;self.duplicateCount=duplicateCount;self.retiredChannels=retiredChannels
     }
 }
 public struct Library: Codable, Sendable, Equatable {
@@ -92,20 +108,65 @@ public struct Library: Codable, Sendable, Equatable {
         }
         return restored
     }
-    // Preserve identities on unique provider IDs / TVG IDs when signed stream URLs rotate.
-    public mutating func replacePlaylist(_ incoming: Playlist, id:String) throws {
-        guard let i=playlists.firstIndex(where:{$0.id==id}) else {throw VIONError.invalid("Playlist not found")}
-        let old=playlists[i]; var updated=incoming; updated.id=id
-        let oldByTVG=Dictionary(grouping:old.channels.filter{ !$0.tvgID.isEmpty },by:\.tvgID)
-        let newByTVG=Dictionary(grouping:updated.channels.filter{ !$0.tvgID.isEmpty },by:\.tvgID)
-        var used=Set<String>()
-        for j in updated.channels.indices {
-            let row=updated.channels[j]
-            let prior=old.channels.first{$0.id==row.id} ?? (oldByTVG[row.tvgID]?.count==1 && newByTVG[row.tvgID]?.count==1 ? oldByTVG[row.tvgID]?.first : nil)
-            if let prior, !used.contains(prior.id) {updated.channels[j].id=prior.id;updated.channels[j].favorite=prior.favorite;updated.channels[j].watched=prior.watched;used.insert(prior.id)}
+    /// Refresh one registered source, preserving its own name/location and unique logical channel identities.
+    /// No fallback matches conflicting explicit IDs or duplicate keys, and no empty replacement is allowed.
+    @discardableResult public mutating func replacePlaylist(_ incoming:Playlist,id:String)throws->PlaylistRefreshResult{
+        guard let i=playlists.firstIndex(where:{$0.id==id}) else{throw VIONError.invalid("Playlist not found")}
+        let old=playlists[i]
+        guard !incoming.channels.isEmpty,incoming.channels.contains(where:{!$0.url.isEmpty}) else{throw VIONError.empty}
+        var updated=incoming;updated.id=id;updated.name=old.name;updated.kind=old.kind;updated.location=old.location
+        let historical=old.channels+(old.retiredChannels ?? []);var used=Set<Int>(),matched=Set<Int>(),changed=0,restored=0
+        func normalized(_ s:String)->String{s.trimmingCharacters(in:.whitespacesAndNewlines).precomposedStringWithCanonicalMapping.lowercased()}
+        func compatible(_ a:Channel,_ b:Channel,priority:Int)->Bool{
+            let p=normalized(a.providerID ?? ""),q=normalized(b.providerID ?? "")
+            let t=normalized(a.tvgID),u=normalized(b.tvgID)
+            if priority==0{return true}
+            if priority==1{return p==q}
+            if priority==2{return p.isEmpty || q.isEmpty || p==q}
+            return (p.isEmpty || q.isEmpty || p==q) && (t.isEmpty || u.isEmpty || t==u)
         }
+        func endpointAuthority(_ raw:String)->String?{
+            guard let c=URLComponents(string:raw),let scheme=c.scheme?.lowercased(),let host=c.host?.lowercased() else{return nil}
+            return scheme+"://"+host+":"+String(c.port ?? (scheme=="https" ? 443:scheme=="http" ? 80:-1))
+        }
+        let keyers:[(Channel)->String]=[{ $0.id },{normalized($0.providerID ?? "")},{normalized($0.tvgID)},{ $0.url },{normalized($0.providerName ?? $0.name)}]
+        for (priority,key) in keyers.enumerated() {
+            let oldGroups=Dictionary(grouping:historical.indices.filter{!key(historical[$0]).isEmpty},by:{key(historical[$0])})
+            let newGroups=Dictionary(grouping:updated.channels.indices.filter{!key(updated.channels[$0]).isEmpty},by:{key(updated.channels[$0])})
+            for (k,indices) in newGroups where indices.count==1 && oldGroups[k]?.count==1 {
+                guard let o=oldGroups[k]?.first,let n=indices.first,!used.contains(o),!matched.contains(n),compatible(historical[o],updated.channels[n],priority:priority) else{continue}
+                let prior=historical[o];if o>=old.channels.count{restored+=1}
+                var row=updated.channels[n];let providerName=row.providerName ?? row.name;row.id=prior.id;row.favorite=prior.favorite;row.watched=prior.watched;row.providerName=providerName;row.customName=prior.customName;row.playbackSelection=prior.playbackSelection;if let custom=prior.customName{row.name=custom}
+                if row.providerID==nil{row.providerID=prior.providerID};if row.epgID.isEmpty{row.epgID=prior.epgID};if row.tvgID.isEmpty{row.tvgID=prior.tvgID}
+                let fresh=row.providerHeaders ?? row.headers
+                row.providerHeaders=fresh
+                if let edited=prior.manualHeaders {
+                    row.manualHeaders=edited
+                    let pending=prior.manualHeadersPendingApproval==true || endpointAuthority(prior.url) != endpointAuthority(row.url)
+                    row.manualHeadersPendingApproval=pending ? true:nil;row.headers=pending ? fresh:edited
+                }else if prior.providerHeaders==nil,!prior.headers.isEmpty,prior.headers != fresh {
+                    // Legacy profiles did not distinguish manual from provider headers. Keep old values until explicit reset.
+                    row.manualHeaders=prior.headers
+                    let pending=endpointAuthority(prior.url) != endpointAuthority(row.url)
+                    row.manualHeadersPendingApproval=pending ? true:nil;row.headers=pending ? fresh:prior.headers
+                }else{row.manualHeaders=nil;row.manualHeadersPendingApproval=nil;row.headers=fresh}
+                if prior.url != row.url || prior.name != row.name || prior.logo != row.logo || prior.category != row.category || prior.headers != row.headers || prior.country != row.country || prior.description != row.description || prior.epgID != row.epgID{changed+=1};updated.channels[n]=row;used.insert(o);matched.insert(n)
+            }
+        }
+        // Avoid duplicate IDs even if an incoming provider generated a coinciding row ID.
+        var assigned=Set<String>(matched.map{updated.channels[$0].id})
+        for n in updated.channels.indices where !matched.contains(n){
+            if assigned.contains(updated.channels[n].id){updated.channels[n].id=UUID().uuidString}
+            assigned.insert(updated.channels[n].id)
+        }
+        updated.retiredChannels=historical.indices.filter{!used.contains($0)}.map{historical[$0]}
+        if updated.retiredChannels?.isEmpty==true{updated.retiredChannels=nil}
         playlists[i]=updated
+        return .init(added:updated.channels.count-matched.count,removed:old.channels.indices.filter{!used.contains($0)}.count,retained:matched.count,skipped:updated.skipped,changed:changed,duplicates:updated.duplicateCount ?? 0,restored:restored)
     }
+}
+public struct PlaylistRefreshResult:Equatable,Sendable{
+    public let added:Int,removed:Int,retained:Int,skipped:Int,changed:Int,duplicates:Int,restored:Int
 }
 public enum DecoderMode: String, Codable, Sendable, CaseIterable {
     case automatic, hardwareOnly, software

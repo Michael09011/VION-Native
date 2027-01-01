@@ -52,6 +52,7 @@ public struct CaptionGrouping: Sendable {
 }
 public actor CaptionPipeline {
     private(set) public var generation:UInt64=0
+    private var lifecycleEpoch:UInt64=0
     private var cues:[CaptionCue]=[]
     private var draft:CaptionCue?
     private var jobs:[UUID:Task<Void,Never>]=[:]
@@ -66,6 +67,12 @@ public actor CaptionPipeline {
     private var pendingRefiner:(any CaptionRefiner)?
     public init(maxCues:Int=1500,maxPending:Int=4,grouping:CaptionGrouping?=nil){self.maxCues=max(1,maxCues);self.maxPending=max(1,maxPending);self.grouping=grouping}
     @discardableResult public func switchChannel()->UInt64{generation &+= 1;clearPending();for job in jobs.values{job.cancel()};jobs.removeAll();cues.removeAll();draft=nil;translatedCount=0;translationFailureCount=0;missingModelCount=0;return generation}
+    /// Reject stale start/stop operations even if concurrent actor hops arrive out of order.
+    public func beginSession(epoch:UInt64,grouping value:CaptionGrouping?) -> UInt64?{
+        guard epoch>lifecycleEpoch else{return nil}
+        lifecycleEpoch=epoch;grouping=value
+        return switchChannel()
+    }
     public func configureGrouping(_ value:CaptionGrouping?){grouping=value}
     public func snapshot()->[CaptionCue]{
         var live=draft

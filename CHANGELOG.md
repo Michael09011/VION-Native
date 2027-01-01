@@ -1,3 +1,11 @@
+## 1.0.1 development (not released)
+- Feature parity audit and release quality gates. Separate development branch; 1.0.0 release unchanged.
+- Playlist refresh, automatic schedule, URL edit, duplicate detection, preserved inactive channel identities/custom settings.
+- Multi-source EPG, transactional cache, manual mapping and efficient timeline.
+- libmpv playback controls, tracks, external subtitles, timing, reconnect, watchdog, sleep/network handling.
+- On-device caption display preferences, bounded timing and lifecycle cleanup; local settings backup/import/reset, adaptive theme, three-language UI.
+- 65/65 Mac automated tests in current development run. Real-device release gates remain pending.
+
 # Changelog
 
 ## 1.0.0 — 2027-01-02

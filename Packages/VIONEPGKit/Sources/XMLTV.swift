@@ -35,13 +35,20 @@ public struct Guide: Codable, Sendable, Equatable {
         return candidates.count==1 ? candidates.first?.key:nil
     }
     public func current(_ ch:Channel,at now:Date=Date())->Programme?{guard let id=resolve(ch) else{return nil};return programmes.first{$0.station==id && $0.start<=now && now<$0.stop}}
+    public func next(_ ch:Channel,at now:Date=Date())->Programme?{
+        guard let id=resolve(ch) else{return nil}
+        return programmes.filter{$0.station==id && $0.start>now}.min{$0.start<$1.start}
+    }
+    public func currentAndNext(_ ch:Channel,at now:Date=Date())->(current:Programme?,next:Programme?){
+        (current(ch,at:now),next(ch,at:now))
+    }
     public func schedule(_ ch:Channel,from:Date,to:Date)->[Programme]{guard let id=resolve(ch) else{return []};return programmes.filter{$0.station==id && $0.stop>from && $0.start<to}.sorted{$0.start<$1.start}}
 }
-private func normalize(_ name:String)->String {
+func normalize(_ name:String)->String {
     let n=name.precomposedStringWithCompatibilityMapping.lowercased().trimmingCharacters(in:.whitespacesAndNewlines)
     return n.replacingOccurrences(of:#"(?:\s+|\s*\()(?:hd|sd|4k|uhd)\)?$"#,with:"",options:.regularExpression).filter{ !$0.isWhitespace }
 }
-private let aliasIndex:[String:String] = {
+let aliasIndex:[String:String] = {
     let groups=[["ntv","日本テレビ","日テレ"],["tbs","tbsテレビ"],["fuji tv","フジテレビ"],["tv asahi","テレビ朝日"],["tv tokyo","テレビ東京"],["mbs","毎日放送"],["abc","朝日放送"],["ytv","読売テレビ"]]
     return Dictionary(uniqueKeysWithValues:groups.flatMap{g in g.map{(normalize($0),normalize(g[0]))}})
 }()

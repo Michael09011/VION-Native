@@ -2,6 +2,11 @@
 import Foundation
 public enum PlaylistParser {
     public static let limit=32*1024*1024
+    private struct ChannelFingerprint:Hashable{
+        var name:String,url:String,tvgID:String,providerID:String,category:String,country:String,streamType:String
+        var headers:[String:String]
+        init(_ row:Channel){name=row.name;url=row.url;tvgID=row.tvgID;providerID=row.providerID ?? "";category=row.category;country=row.country;streamType=row.streamType;headers=row.headers}
+    }
     static let schemes:Set<String>=["http","https","rtmp","rtmps","rtsp","rtsps","udp","rtp","srt"]
     public static func address(_ raw:String,base:URL?=nil,webOnly:Bool=false)->String {
         guard !raw.unicodeScalars.contains(where:{$0.value<32 || $0.value==127}),let u=URL(string:raw.trimmingCharacters(in:.whitespacesAndNewlines),relativeTo:base)?.absoluteURL,
@@ -38,13 +43,13 @@ public enum PlaylistParser {
         guard expected=="auto" || expected==format else{throw VIONError.invalid("Unexpected playlist format")}
         let (rows,total)=try format=="json" ? parseJSON(text,base:base) : parseM3U(text,base:base)
         guard !rows.isEmpty else{throw VIONError.empty}
-        var result:[Channel]=[];let source=UUID().uuidString
-        for (i,var row) in rows.enumerated(){row.id=source+":"+String(i);result.append(row)}
-        return Playlist(id:source,name:name,kind:base==nil ? "local":"remote",location:base?.absoluteString ?? "",format:format,channels:result,inspected:total)
+        var result:[Channel]=[];let source=UUID().uuidString;var seen=Set<ChannelFingerprint>()
+        for (i,var row) in rows.enumerated(){guard seen.insert(ChannelFingerprint(row)).inserted else{continue};row.id=source+":"+String(i);row.providerHeaders=row.headers;row.providerName=row.name;result.append(row)}
+        return Playlist(id:source,name:name,kind:base==nil ? "local":"remote",location:base?.absoluteString ?? "",format:format,channels:result,inspected:total,duplicateCount:rows.count-result.count)
     }
     public static func direct(name:String,url:String) throws->Playlist {
         let (u,h)=stream(url);let valid=address(u);guard !valid.isEmpty else{throw VIONError.invalid("Invalid stream URL")}
-        return Playlist(name:name,kind:"direct",location:valid,format:"direct",channels:[Channel(name:name,url:valid,headers:h)],inspected:1)
+        return Playlist(name:name,kind:"direct",location:valid,format:"direct",channels:[Channel(name:name,url:valid,headers:h,providerHeaders:h,providerName:name)],inspected:1)
     }
     static func parseJSON(_ text:String,base:URL?) throws->([Channel],Int){
         let root=try JSONSerialization.jsonObject(with:Data(text.utf8));var dict=root as? [String:Any] ?? [:]
@@ -63,7 +68,7 @@ public enum PlaylistParser {
             var h=safeHeaders(row["headers"] as? [String:Any] ?? row["http_headers"] as? [String:Any] ?? row["httpHeaders"] as? [String:Any] ?? [:]);h.merge(safeHeaders(row)){_,new in new}
             let id=first(row,["id"]);let category=str(row["category_id"])
             let firstCategory=first(row,["category","group"])
-            return Channel(id:id.isEmpty ? (url.isEmpty ? name:url):id,name:name.isEmpty ? "Unnamed":name,url:url,logo:address(first(row,["logo","tvg_logo","icon"]),base:base,webOnly:true),category:cats[category] ?? (firstCategory.isEmpty ? category:firstCategory),country:str(row["country"]),description:str(row["description"]),streamType:first(row,["stream_type","streamType"]).lowercased(),epgID:first(row,["epg_id","epg"]),tvgID:first(row,["tvg_id","tvgId"]),isLive:(row["live"] as? Bool) != false,featured:(row["featured"] as? Bool)==true,headers:h.merging(uh){_,new in new},aliases:aliases)
+            return Channel(id:id.isEmpty ? (url.isEmpty ? name:url):id,name:name.isEmpty ? "Unnamed":name,url:url,logo:address(first(row,["logo","tvg_logo","icon"]),base:base,webOnly:true),category:cats[category] ?? (firstCategory.isEmpty ? category:firstCategory),country:str(row["country"]),description:str(row["description"]),streamType:first(row,["stream_type","streamType"]).lowercased(),epgID:first(row,["epg_id","epg"]),tvgID:first(row,["tvg_id","tvgId"]),isLive:(row["live"] as? Bool) != false,featured:(row["featured"] as? Bool)==true,headers:h.merging(uh){_,new in new},aliases:aliases,providerID:id.isEmpty ? nil:id)
         };return(result,rows.count)
     }
     static func parseM3U(_ text:String,base:URL?)throws->([Channel],Int){

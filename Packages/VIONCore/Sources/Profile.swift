@@ -32,7 +32,7 @@ public struct ProfileStore:Sendable {
                 if !ch.headers.isEmpty || CredentialPolicy.sensitive(ch.url) {
                     guard let secrets else{throw VIONError.denied}
                     try secrets.put(.init(url:ch.url,headers:ch.headers),key:"channel:"+ch.id)
-                    ch.url="";ch.headers=[:];ch.needsCredentials=true
+                    ch.url="";ch.headers=[:];ch.providerHeaders=nil;ch.manualHeaders=nil;ch.manualHeadersPendingApproval=nil;ch.needsCredentials=true
                 }
                 if CredentialPolicy.sensitive(ch.logo){ch.logo=""}
                 profile.playlists[i].channels[j]=ch
@@ -71,7 +71,7 @@ public struct LocalProfileStore: Sendable {
         let fm=FileManager.default,dir=url.deletingLastPathComponent()
         try fm.createDirectory(at:dir,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
         try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:dir.path)
-        try JSONEncoder().encode(library).write(to:url,options:.atomic)
+        let bytes=try JSONEncoder().encode(library);guard bytes.count<=128*1024*1024 else{throw VIONError.tooLarge};try bytes.write(to:url,options:.atomic)
         try fm.setAttributes([.posixPermissions:0o600],ofItemAtPath:url.path)
     }
 }

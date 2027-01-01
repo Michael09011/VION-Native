@@ -27,21 +27,27 @@ private extension AVAudioPCMBuffer {
         return out
     }
 }
-private struct PCM: @unchecked Sendable {let buffer:AVAudioPCMBuffer;let time:Double}
+private struct PCM: @unchecked Sendable {let buffer:AVAudioPCMBuffer;let time:Double;let arrival:Double}
+/// The anchor is set from the first actual PCM packet entering recognition, independently of UI/app startup.
+/// Only a single Double is shared between the producer and main-actor display timer.
+private final class CaptionAudioClock:@unchecked Sendable {
+    private let lock=NSLock()
+    private var anchor:Double?
+    func establish(at uptime:Double){lock.lock();defer{lock.unlock()};if anchor==nil{anchor=uptime}}
+    func elapsed()->Double?{lock.lock();defer{lock.unlock()};return anchor.map{max(0,ProcessInfo.processInfo.systemUptime-$0)}}
+}
 @MainActor private final class OwnProcessTap{
     let stream:AsyncStream<PCM>
     private let output:AsyncStream<PCM>.Continuation
     private var tap=AudioObjectID(kAudioObjectUnknown),aggregate=AudioObjectID(kAudioObjectUnknown),proc:AudioDeviceIOProcID?
     private var listener:AudioObjectPropertyListenerBlock?
     private let queue=DispatchQueue(label:"vion.caption.pcm")
-    private var onFailure:(@Sendable ()->Void)?
     init(){let pair=AsyncStream<PCM>.makeStream(bufferingPolicy:.bufferingNewest(32));stream=pair.stream;output=pair.continuation}
     private func address(_ selector:AudioObjectPropertySelector)->AudioObjectPropertyAddress{
         .init(mSelector:selector,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
     }
     private func checked(_ s:OSStatus)throws{guard s==noErr else{throw AppleCaptionError.audio(s)}}
     func start(onFailure:@escaping @Sendable ()->Void)throws{
-        self.onFailure=onFailure
         do{try startInternal(onFailure:onFailure)}catch{stop();throw error}
     }
     private func startInternal(onFailure:@escaping @Sendable ()->Void)throws{
@@ -65,8 +71,9 @@ private struct PCM: @unchecked Sendable {let buffer:AVAudioPCMBuffer;let time:Do
         try checked(AudioDeviceCreateIOProcIDWithBlock(&proc,aggregate,queue){ @Sendable _,buffers,stamp,_,_ in
             guard let aliased=AVAudioPCMBuffer(pcmFormat:format,bufferListNoCopy:buffers),let copy=aliased.vionOwnedCopy() else{return}
             let input=stamp.pointee
-            let time=input.mFlags.contains(.hostTimeValid) ? AVAudioTime.seconds(forHostTime:input.mHostTime):ProcessInfo.processInfo.systemUptime
-            if case .dropped=sink.yield(PCM(buffer:copy,time:time)){sink.finish();onFailure()}
+            let arrival=ProcessInfo.processInfo.systemUptime
+            let time=input.mFlags.contains(.hostTimeValid) ? AVAudioTime.seconds(forHostTime:input.mHostTime):arrival
+            if case .dropped=sink.yield(PCM(buffer:copy,time:time,arrival:arrival)){sink.finish();onFailure()}
         })
         guard let proc else{throw AppleCaptionError.noFormat};try checked(AudioDeviceStart(aggregate,proc))
         var key=address(kAudioHardwarePropertyDefaultOutputDevice)
@@ -134,6 +141,7 @@ public enum CaptionTranslationState:String,Sendable {case off,waiting,working,tr
 public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpeechModel,notAuthorized,unavailable,listening,recognized,failed}
 @MainActor public final class AppleCaptionController:ObservableObject {
     @Published public private(set)var current:[CaptionCue]=[]
+    @Published public private(set)var displaySnapshot:CaptionDisplaySnapshot = .empty
     @Published public private(set)var running=false
     @Published public private(set)var status="Off"
     @Published public private(set)var runtimeState:CaptionRuntimeState = .off
@@ -144,6 +152,8 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
     private var input:AsyncStream<AnalyzerInput>.Continuation?
     private var producer:Task<Void,Never>?,consumer:Task<Void,Never>?,analysis:Task<Void,Never>?,refresh:Task<Void,Never>?
     private var generation:UInt64=0
+    private var operationEpoch:UInt64=0
+    private var displayTimeline=CaptionDisplayTimeline()
     public init(){}
     public static func availableLocales()async->[String]{await SpeechTranscriber.supportedLocales.map{$0.identifier(.bcp47)}}
     public static func installedLocales()async->[String]{await SpeechTranscriber.installedLocales.map{$0.identifier(.bcp47)}}
@@ -160,41 +170,57 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
         }
     }
     public func start(source:String,target:String,correct:Bool,grouped:Bool=true)async {
-        await stop();await pipeline.configureGrouping(grouped ? CaptionGrouping() : nil);let token=await pipeline.switchChannel();generation=token;runtimeState = .preparing;status="Preparing on-device speech"
+        let (epoch,oldAnalyzer)=detachResources()
+        let reset=await pipeline.beginSession(epoch:epoch,grouping:grouped ? CaptionGrouping() : nil)
+        if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
+        guard operationEpoch==epoch else{return}
+        guard let token=reset,!Task.isCancelled else{await stop();return}
+        generation=token;runtimeState = .preparing;status="Preparing on-device speech"
         do{
             guard SpeechTranscriber.isAvailable,let locale=await SpeechTranscriber.supportedLocale(equivalentTo:Locale(identifier:source)) else{throw AppleCaptionError.noSpeech}
+            try ensureCurrent(epoch:epoch,token:token)
             guard await SpeechTranscriber.installedLocales.contains(where:{$0.identifier(.bcp47)==locale.identifier(.bcp47)}) else{throw AppleCaptionError.noAsset}
+            try ensureCurrent(epoch:epoch,token:token)
             let authorization=await Self.speechAuthorization()
-            guard !Task.isCancelled,token==generation else{return}
+            try ensureCurrent(epoch:epoch,token:token)
             guard authorization == .authorized else{throw AppleCaptionError.notAuthorized}
             let transcriber=SpeechTranscriber(locale:locale,preset:.timeIndexedProgressiveTranscription)
             guard let format=await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith:[transcriber]) else{throw AppleCaptionError.noFormat}
-            guard !Task.isCancelled,token==generation else{return}
+            try ensureCurrent(epoch:epoch,token:token)
             let engine=SpeechAnalyzer(modules:[transcriber]);analyzer=engine
-            try await engine.prepareToAnalyze(in:format);guard token==generation else{return}
+            try await engine.prepareToAnalyze(in:format);try ensureCurrent(epoch:epoch,token:token)
             let pair=AsyncStream<AnalyzerInput>.makeStream(bufferingPolicy:.bufferingNewest(32));input=pair.continuation
             let scoped=OwnProcessTap();tap=scoped
-            try scoped.start{[weak self] in Task{@MainActor in guard let self,self.generation==token else{return};await self.stop();self.status="Audio tap stopped: buffer overload or output changed";self.runtimeState = .failed}}
+            try scoped.start{[weak self] in Task{@MainActor in
+                await self?.failSession(epoch:epoch,token:token,message:"Audio tap stopped: buffer overload or output changed",state:.failed)
+            }}
+            try ensureCurrent(epoch:epoch,token:token)
             let canTranslate=source != target
-            guard !Task.isCancelled,token==generation else{return}
             let translator=canTranslate ? AppleCaptionTranslator():nil
             translationState = canTranslate ? .waiting : .off
             let refiner=correct && SystemLanguageModel.default.isAvailable ? AppleContextRefiner():nil
             let pipeline=self.pipeline
-            consumer=Task{
+            let clock=CaptionAudioClock()
+            consumer=Task{[weak self] in
                 do{for try await result in transcriber.results{
-                    guard !Task.isCancelled else{break}
+                    guard !Task.isCancelled,self?.operationEpoch==epoch,self?.generation==token else{return}
                     let text=String(result.text.characters).trimmingCharacters(in:.whitespacesAndNewlines)
                     let a=result.range.start.seconds,b=result.range.end.seconds
                     if !text.isEmpty,a.isFinite,b.isFinite,b>=a {
                         await pipeline.submit(.init(start:a,end:b,original:text,final:result.isFinal),generation:token,source:source,target:target,translator:translator,refiner:refiner)
                     }
-                }}catch{if token==self.generation && !Task.isCancelled{self.status="Speech processing failed";self.runtimeState = .failed;self.running=false}}
+                }}catch{
+                    if !Task.isCancelled{await self?.failSession(epoch:epoch,token:token,message:"Speech processing failed",state:.failed)}
+                }
             }
-            analysis=Task{do{try await engine.start(inputSequence:pair.stream)}catch{if token==self.generation && !Task.isCancelled{self.status="Speech analyzer failed";self.runtimeState = .failed;self.running=false}}}
+            analysis=Task{[weak self] in
+                do{try await engine.start(inputSequence:pair.stream)}
+                catch{if !Task.isCancelled{await self?.failSession(epoch:epoch,token:token,message:"Speech analyzer failed",state:.failed)}}
+            }
             let pcmStream=scoped.stream
-            producer=Task.detached(priority:.userInitiated){
+            producer=Task.detached(priority:.userInitiated){[weak self] in
                 var converter:AVAudioConverter?,prior:AVAudioFormat?,base:Double?,lastEnd=0.0
+                defer{pair.continuation.finish()}
                 for await pcm in pcmStream {
                     if Task.isCancelled{break};if prior != pcm.buffer.format{prior=pcm.buffer.format;converter=AVAudioConverter(from:pcm.buffer.format,to:format)}
                     guard let converter,let converted=AVAudioPCMBuffer(pcmFormat:format,frameCapacity:AVAudioFrameCount(ceil(Double(pcm.buffer.frameLength)*format.sampleRate/pcm.buffer.format.sampleRate))+64) else{continue}
@@ -203,30 +229,76 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
                         if provided{state.pointee = .noDataNow;return nil};provided=true;state.pointee = .haveData;return pcm.buffer
                     }
                     guard problem==nil,converted.frameLength>0 else{continue}
-                    if base==nil{base=pcm.time}
+                    if base==nil{base=pcm.time;clock.establish(at:pcm.arrival)}
                     let start=max(lastEnd,pcm.time-(base ?? pcm.time));lastEnd=start+Double(converted.frameLength)/format.sampleRate
                     let result=pair.continuation.yield(AnalyzerInput(buffer:converted,bufferStartTime:CMTime(seconds:start,preferredTimescale:48000)))
-                    if case .dropped=result {pair.continuation.finish(); break}
-                };pair.continuation.finish()
+                    if case .dropped=result {
+                        pair.continuation.finish()
+                        await self?.failSession(epoch:epoch,token:token,message:"Caption input fell behind",state:.failed)
+                        break
+                    }
+                }
             }
             running=true;runtimeState = .listening;status="Waiting for first speech result"
-            refresh=Task{while !Task.isCancelled {
-                let cues=await pipeline.snapshot(),stats=await pipeline.translationStats()
-                if generation==token {
-                    current=cues
-                    if running && !cues.isEmpty{runtimeState = .recognized;status=stats.completed>0 ? "Speech and translation received":"Speech received"}
-                    if canTranslate{translationState=stats.completed>0 ? .translated : stats.pending>0 ? .working : stats.missingModel>0 ? .unavailable : stats.failed>0 ? .failed : .waiting}
+            refresh=Task{[weak self] in
+                while !Task.isCancelled {
+                    let cues=await pipeline.snapshot(),stats=await pipeline.translationStats()
+                    guard !Task.isCancelled,let owner=self,owner.generation==token,owner.operationEpoch==epoch else{return}
+                    if owner.current != cues{owner.current=cues}
+                    if let elapsed=clock.elapsed(){
+                        owner.displaySnapshot=owner.displayTimeline.update(cues:cues,audioTime:elapsed)
+                    }
+                    if owner.running && !cues.isEmpty{
+                        if owner.runtimeState != .recognized{owner.runtimeState = .recognized}
+                        let message=stats.completed>0 ? "Speech and translation received":"Speech received"
+                        if owner.status != message{owner.status=message}
+                    }
+                    if canTranslate{
+                        let state:CaptionTranslationState=stats.completed>0 ? .translated : stats.pending>0 ? .working : stats.missingModel>0 ? .unavailable : stats.failed>0 ? .failed : .waiting
+                        if owner.translationState != state{owner.translationState=state}
+                    }
+                    try? await Task.sleep(for:.milliseconds(150))
                 }
-                try? await Task.sleep(for:.milliseconds(150))
-            }}
-        }catch{if token==generation && !Task.isCancelled{await stop();status=error.localizedDescription
-            switch error as? AppleCaptionError {case .noAsset?:runtimeState = .missingSpeechModel;case .notAuthorized?:runtimeState = .notAuthorized;case .noSpeech?:runtimeState = .unavailable;default:runtimeState = .failed}
-        }}
+            }
+        }catch{
+            guard operationEpoch==epoch,generation==token else{return}
+            if Task.isCancelled || error is CancellationError{await stop();return}
+            let state:CaptionRuntimeState
+            switch error as? AppleCaptionError{
+            case .noAsset?:state = .missingSpeechModel
+            case .notAuthorized?:state = .notAuthorized
+            case .noSpeech?:state = .unavailable
+            default:state = .failed
+            }
+            await failSession(epoch:epoch,token:token,message:error.localizedDescription,state:state)
+        }
     }
-    public func stop()async{
-        generation=await pipeline.switchChannel();refresh?.cancel();producer?.cancel();consumer?.cancel();analysis?.cancel();input?.finish();tap?.stop()
+    private func ensureCurrent(epoch:UInt64,token:UInt64)throws{
+        guard !Task.isCancelled,operationEpoch==epoch,generation==token else{throw CancellationError()}
+    }
+    /// Synchronously invalidate the current UI and all resource handles before awaiting an actor.
+    /// A second start/stop therefore cannot overwrite handles belonging to a later channel.
+    private func detachResources()->(UInt64,SpeechAnalyzer?){
+        operationEpoch &+= 1;generation=0
+        refresh?.cancel();producer?.cancel();consumer?.cancel();analysis?.cancel()
+        input?.finish();tap?.stop()
         refresh=nil;producer=nil;consumer=nil;analysis=nil;input=nil;tap=nil
-        let oldAnalyzer=analyzer;self.analyzer=nil;running=false;current=[];status="Off";runtimeState = .off;translationState = .off;if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
+        let oldAnalyzer=analyzer;analyzer=nil
+        running=false;current=[];displayTimeline.reset();displaySnapshot = .empty
+        status="Off";runtimeState = .off;translationState = .off
+        return (operationEpoch,oldAnalyzer)
     }
+    private func stopSession() async -> UInt64 {
+        let (epoch,oldAnalyzer)=detachResources()
+        _ = await pipeline.beginSession(epoch:epoch,grouping:nil)
+        if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
+        return epoch
+    }
+    private func failSession(epoch:UInt64,token:UInt64,message:String,state:CaptionRuntimeState)async{
+        guard operationEpoch==epoch,generation==token else{return}
+        let stopped=await stopSession()
+        if operationEpoch==stopped{status=message;runtimeState=state}
+    }
+    public func stop()async{_ = await stopSession()}
 }
 #endif
