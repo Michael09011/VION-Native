@@ -25,6 +25,6 @@ targets.append(.systemLibrary(name: "CMPV", path: "Packages/CMPV", pkgConfig: "m
 targets.append(.target(name: "VIONDesignSystem", path: "Packages/VIONDesignSystem/Sources"))
 targets.append(.target(name: "VIONMPVBridge", dependencies: ["CMPV"], path: "Packages/VIONMPVBridge", publicHeadersPath: "include"))
 targets.append(.target(name: "VIONMacPlayback", dependencies: ["VIONMPVBridge", "VIONCore", "VIONPlayerKit"], path: "Packages/VIONMacPlayback/Sources"))
-targets.append(.executableTarget(name: "VIONNative", dependencies: ["VIONCore","VIONEPGKit","VIONCaptionKit","VIONPlayerKit","VIONDesignSystem","VIONMacPlayback"], path: "Apps/macOS", exclude: ["Info.plist"]))
+targets.append(.executableTarget(name: "VIONNative", dependencies: ["VIONCore","VIONEPGKit","VIONCaptionKit","VIONPlayerKit","VIONDesignSystem","VIONMacPlayback"], path: "Apps/macOS", exclude: ["Info.plist", "Resources"]))
 #endif
 let package = Package(name: "VION", platforms: [.macOS("26.0")], products: products, targets: targets)

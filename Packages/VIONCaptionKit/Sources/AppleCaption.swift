@@ -123,12 +123,14 @@ public actor AppleContextRefiner:CaptionRefiner {
         return try await session.respond(to:String(text.suffix(1800))).content
     }
 }
+public enum CaptionTranslationState:String,Sendable {case off,waiting,working,translated,unavailable,failed}
 public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpeechModel,notAuthorized,unavailable,listening,recognized,failed}
 @MainActor public final class AppleCaptionController:ObservableObject {
     @Published public private(set)var current:[CaptionCue]=[]
     @Published public private(set)var running=false
     @Published public private(set)var status="Off"
     @Published public private(set)var runtimeState:CaptionRuntimeState = .off
+    @Published public private(set)var translationState:CaptionTranslationState = .off
     private let pipeline=CaptionPipeline()
     private var tap:OwnProcessTap?
     private var analyzer:SpeechAnalyzer?
@@ -169,6 +171,7 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
             let canTranslate=source != target ? await AppleCaptionTranslator.installed(source:source,target:target):false
             guard !Task.isCancelled,token==generation else{return}
             let translator=canTranslate ? AppleCaptionTranslator():nil
+            translationState = source==target ? .off : canTranslate ? .waiting : .unavailable
             let refiner=correct && SystemLanguageModel.default.isAvailable ? AppleContextRefiner():nil
             let pipeline=self.pipeline
             consumer=Task{
@@ -200,7 +203,15 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
                 };pair.continuation.finish()
             }
             running=true;runtimeState = .listening;status="Waiting for first speech result"
-            refresh=Task{while !Task.isCancelled{let cues=await pipeline.snapshot();if generation==token{current=cues;if running && !cues.isEmpty{runtimeState = .recognized;status=cues.contains(where:{$0.translated != nil}) ? "Speech and translation received":"Speech received"}};try? await Task.sleep(for:.milliseconds(150))}}
+            refresh=Task{while !Task.isCancelled {
+                let cues=await pipeline.snapshot(),stats=await pipeline.translationStats()
+                if generation==token {
+                    current=cues
+                    if running && !cues.isEmpty{runtimeState = .recognized;status=stats.completed>0 ? "Speech and translation received":"Speech received"}
+                    if canTranslate{translationState=stats.completed>0 ? .translated : stats.pending>0 ? .working : stats.failed>0 ? .failed : .waiting}
+                }
+                try? await Task.sleep(for:.milliseconds(150))
+            }}
         }catch{if token==generation && !Task.isCancelled{await stop();status=error.localizedDescription
             switch error as? AppleCaptionError {case .noAsset?:runtimeState = .missingSpeechModel;case .notAuthorized?:runtimeState = .notAuthorized;case .noSpeech?:runtimeState = .unavailable;default:runtimeState = .failed}
         }}
@@ -208,7 +219,7 @@ public enum CaptionRuntimeState: String, Sendable {case off,preparing,missingSpe
     public func stop()async{
         generation=await pipeline.switchChannel();refresh?.cancel();producer?.cancel();consumer?.cancel();analysis?.cancel();input?.finish();tap?.stop()
         refresh=nil;producer=nil;consumer=nil;analysis=nil;input=nil;tap=nil
-        let oldAnalyzer=analyzer;self.analyzer=nil;running=false;current=[];status="Off";runtimeState = .off;if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
+        let oldAnalyzer=analyzer;self.analyzer=nil;running=false;current=[];status="Off";runtimeState = .off;translationState = .off;if let oldAnalyzer{await oldAnalyzer.cancelAndFinishNow()}
     }
 }
 #endif

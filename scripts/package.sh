@@ -13,6 +13,7 @@ app="$stage/VION Native.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
 cp "$bin" "$app/Contents/MacOS/VIONNative"
 cp Apps/macOS/Info.plist "$app/Contents/Info.plist"
+cp Apps/macOS/Resources/VION.icns "$app/Contents/Resources/VION.icns"
 lib="$(otool -L "$bin" | awk '$1 ~ /libmpv[^\/]*\.dylib$/ {print $1;exit}')"
 [[ "$lib" == /opt/homebrew/* && -f "$lib" ]] || { echo "Unexpected libmpv install name; inspect before packaging: $lib"; exit 1; }
 python3 scripts/bundle_mpv.py "$lib" "$app/Contents/Frameworks"
@@ -29,7 +30,7 @@ done < <(find "$app/Contents/Frameworks" "$app/Contents/MacOS" -type f -print0)
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 ln -s /Applications "$stage/Applications"
-dmg="$out/VION-Native-1.0.0-alpha.4-arm64.dmg"
+dmg="$out/VION-Native-1.0.0-alpha.5-arm64.dmg"
 [[ ! -e "$dmg" ]] || { echo "Existing DMG preserved. Move it before packaging again."; exit 1; }
 hdiutil create -volname "VION Native" -srcfolder "$stage" -format UDZO "$dmg"
 hdiutil verify "$dmg"

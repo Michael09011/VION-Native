@@ -243,7 +243,7 @@ struct RootView:View {
                     .contextMenu{Button(l.t("rename")){renameName=p.name;renameID=p.id};Button(l.t("remove"),role:.destructive){deleteID=p.id}}
             }}}
             nav("diagnostics","waveform.path.ecg");nav("settings","gearshape")
-            Text("1.0.0-alpha.4 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
+            Text("1.0.0-alpha.5 · ARM64").font(.caption2).foregroundStyle(VIONTheme.muted)
         }.padding(13).background(VIONTheme.sidebar)
     }
     private var topbar:some View{
@@ -294,8 +294,18 @@ struct RootView:View {
     private var live:some View{
         ZStack(alignment:.bottom){Color.black
             if engine.channel != nil{MPVVideoView(engine:engine)}else{Text(l.t("select")).foregroundStyle(VIONTheme.muted)}
-            if m.captionEnabled,let cue=captions.current.last {
-                VStack(spacing:4){Text(cue.corrected ?? cue.original).font(.system(size:m.fontSize,weight:.semibold));if let s=cue.translated{Text(s).font(.system(size:m.fontSize)).foregroundStyle(.cyan)}}.multilineTextAlignment(.center).padding(12).background(.black.opacity(m.captionOpacity),in:RoundedRectangle(cornerRadius:8)).padding(.bottom,23).padding(.horizontal,12)
+            if m.captionEnabled,!captions.current.isEmpty {
+                let presentation=CaptionPresentation(cues:captions.current)
+                VStack(spacing:5){
+                    if let paired=presentation.paired {
+                        Text(paired.corrected ?? paired.original).font(.system(size:m.fontSize*0.85,weight:.medium)).foregroundStyle(.white)
+                        if let translated=paired.translated{Text(translated).font(.system(size:m.fontSize,weight:.semibold)).foregroundStyle(.cyan)}
+                    }
+                    if let fresh=presentation.live {
+                        Text(fresh.corrected ?? fresh.original).font(.system(size:presentation.paired==nil ? m.fontSize:m.fontSize*0.72,weight:.medium)).foregroundStyle(presentation.paired==nil ? .white:.white.opacity(0.75))
+                    }
+                    if presentation.paired==nil && captions.translationState != .off {Text(l.t("trans_"+captions.translationState.rawValue)).font(.caption).foregroundStyle(.yellow)}
+                }.multilineTextAlignment(.center).padding(12).background(.black.opacity(m.captionOpacity),in:RoundedRectangle(cornerRadius:8)).padding(.bottom,23).padding(.horizontal,12)
             }
             if let reason=engine.failure{Text(reason).padding(10).background(VIONTheme.error.opacity(0.8),in:Capsule()).padding()}
         }.clipShape(RoundedRectangle(cornerRadius:ui.playerFullscreen ? 0:14)).padding(ui.playerFullscreen ? 0:16)
@@ -328,10 +338,10 @@ struct RootView:View {
         Button{right.toggle()}label:{Image(systemName:"sidebar.right")}.buttonStyle(.plain)
         Button{togglePlayerFullscreen()}label:{Image(systemName:ui.playerFullscreen ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right")}.buttonStyle(.plain).help(l.t("videoFullscreen")).disabled(engine.channel==nil)
     }}}
-    private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(captions.status).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
+    private var diagnostics:some View{VStack(alignment:.leading,spacing:12){Text(l.t("diagnostics")).font(.title2.bold());VIONCard{VStack(alignment:.leading,spacing:10){Text("libmpv · FFmpeg · VideoToolbox");Text("Status: "+l.t(engine.state.rawValue));Text("Video: "+(engine.diagnostics.videoCodec ?? "—")+"   Audio: "+(engine.diagnostics.audioCodec ?? "—"));Text("Resolution: \(engine.diagnostics.width.map(String.init) ?? "—") × \(engine.diagnostics.height.map(String.init) ?? "—")");Text("FPS: \(engine.diagnostics.fps.map{String(format:"%.2f",$0)} ?? "—")");Text("Decoder: "+(engine.diagnostics.decoder ?? "—"));Text("Bitrate: \(engine.diagnostics.bitrate.map{String(format:"%.0f kb/s",$0/1000)} ?? "—")");Text(captions.status).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)}};Spacer()}.padding(16)}
     private var settings:some View{ScrollView{VStack(alignment:.leading,spacing:16){
         VIONCard{VStack(alignment:.leading){Picker("Language",selection:$m.library.language){Text("한국어").tag("ko");Text("English").tag("en");Text("日本語").tag("ja")}.onChange(of:m.library.language){_,_ in m.save()};Picker("Decoder",selection:$m.library.decoder){Text("Auto · VideoToolbox").tag(DecoderMode.automatic);Text("Hardware only").tag(DecoderMode.hardwareOnly);Text("Software").tag(DecoderMode.software)}.onChange(of:m.library.decoder){_,v in engine.setDecoder(v);m.save()};Toggle("Reconnect",isOn:$m.library.reconnect).onChange(of:m.library.reconnect){_,v in engine.reconnect=v;m.save()};Button(l.t("importLegacy")){m.importLegacy()};if m.library.channels.contains(where:{$0.needsCredentials && $0.url.isEmpty}){Button(l.t("recoverEndpoints")){Task{await m.recoverEndpoints()}}.disabled(m.working)}}}
-        VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(captions.status).foregroundStyle(VIONTheme.muted)
+        VIONCard{VStack(alignment:.leading,spacing:12){Text(l.t("captions")).font(.headline);Text(captions.status).foregroundStyle(VIONTheme.muted);Text(l.t("trans_"+captions.translationState.rawValue)).foregroundStyle(VIONTheme.muted)
             Picker(l.t("captionSource"),selection:$m.sourceLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Picker(l.t("captionTarget"),selection:$m.targetLanguage){Text("한국어").tag("ko-KR");Text("日本語").tag("ja-JP");Text("English").tag("en-US")}
             Toggle(l.t("correction"),isOn:$m.refine)

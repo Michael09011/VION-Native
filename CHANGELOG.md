@@ -1,3 +1,9 @@
+## 1.0.0-alpha.5 — 2027-01-01
+- Preserve the latest matching translated final utterance while the next partial speech result arrives; show current draft separately and expire stale pairs. Translation progress/error status exposed.
+- Owner confirmed live Japanese recognition. Actual Apple Translation requests for synthetic ja-JP→ko-KR succeeded; real translator through CaptionPipeline and next-draft presentation passed in 3.302 seconds. Live translation display still requires owner retest.
+- Reuse the existing VION brand icon (1024px ICNS) and declare it in native app Info.plist.
+- Mac tests 25/25 including opt-in `VION_TEST_APPLE_TRANSLATION=1 scripts/test.sh`; local ARM64 DMG and app signature verified; updated installed app launched.
+
 ## 1.0.0-alpha.4 — 2027-01-01
 - Player fullscreen hides dashboard/sidebar chrome, keeps video view mounted, supports double-click and Esc, with pointer-triggered controls that hide after three seconds.
 - Captions report model missing, preparation, listening, recognition and errors independently from the requested on/off state; green icon only after real speech results. Model installation requires explicit action.
