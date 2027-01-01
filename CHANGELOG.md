@@ -4,7 +4,8 @@
 - Multi-source EPG, transactional cache, manual mapping and efficient timeline.
 - libmpv playback controls, tracks, external subtitles, timing, reconnect, watchdog, sleep/network handling.
 - On-device caption display preferences, bounded timing and lifecycle cleanup; local settings backup/import/reset, adaptive theme, three-language UI.
-- 65/65 Mac automated tests in current development run. Real-device release gates remain pending.
+- GitHub release updater with optional daily stable check, manual download, progress/cancellation, dual SHA-256 verification and manual DMG opening.
+- Mac 72/72 tests; Linux baseline 62/62; actual M1 synthetic H.264/HEVC, Japanese speech/Korean translation and isolated transport recovery verified. Remaining release gates prohibit stable publication.
 
 # Changelog
 

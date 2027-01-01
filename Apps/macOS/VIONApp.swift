@@ -443,6 +443,7 @@ import VIONMacPlayback
 struct RootView:View {
     @ObservedObject var m:VIONModel;@ObservedObject var engine:MPVEngine;@ObservedObject var captions:AppleCaptionController
     @StateObject private var ui = RootViewState()
+    @StateObject private var updater = UpdateSettingsModel()
     private var left: Bool { get { ui.left } nonmutating set { ui.left = newValue } }
     private var right: Bool { get { ui.right } nonmutating set { ui.right = newValue } }
     private var showGuide: Bool { get { ui.showGuide } nonmutating set { ui.showGuide = newValue } }
@@ -528,6 +529,9 @@ struct RootView:View {
             }
             if right && !ui.playerFullscreen {rightPanel.frame(minWidth:245,idealWidth:275,maxWidth:305).padding(.trailing,12).padding(.vertical,12)}
         }.background(VIONTheme.background).foregroundStyle(VIONTheme.text)
+        .environment(\.locale,Locale(identifier:m.language))
+        .onChange(of:m.language){_,_ in m.refreshMessage=nil;m.epgMessage=nil}
+        .task{while !Task.isCancelled{updater.autoCheck();do{try await Task.sleep(for:.seconds(3600))}catch{break}}}
         .onReceive(NotificationCenter.default.publisher(for:NSWindow.didExitFullScreenNotification)){note in
             if ui.playerFullscreen,let window=note.object as? NSWindow,window === ui.playerWindow {ui.clearFullscreen()}
         }
@@ -790,6 +794,7 @@ struct RootView:View {
             Menu(l.t("export")){ForEach(CaptionFormat.allCases,id:\.self){format in Button(format.rawValue.uppercased()){export(format)}}}
             Button(l.t("summary")){Task{do{m.summary=try await AppleContextRefiner.summarize(captions.current)}catch{m.error=l.t("errorFoundationUnavailable")}}};if let summary=m.summary{Text(summary).textSelection(.enabled)}
         }}
+        UpdateSettingsPanel(updater:updater,root:m.root,l:l)
         DataSettingsPanel(m:m)
     }.padding(16)}}
     private func export(_ format:CaptionFormat){let panel=NSSavePanel();panel.nameFieldStringValue="VION-caption."+format.rawValue;if panel.runModal() == .OK,let u=panel.url{do{try CaptionExport.text(captions.current,format:format).write(to:u,atomically:true,encoding:.utf8)}catch{m.error=l.t("errorCaptionSave")}}}

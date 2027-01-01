@@ -14,3 +14,18 @@ The loopback fixtures use only synthetic channel names and localhost, never real
 
 ## Remaining evidence (not passed yet)
 Linux exact-commit core test; ARM64 Release packaging/QA GUI; physical codec/fallback; real broadcast/caption session, long duration CPU/RSS and sleep/wake; controlled actual network interruption; actual user-profile migration/backup/restore; light/dark and all languages; dependency source revalidation and notarization. No official v1.0.1 release until critical validation completes.
+
+## Additional M1 validation (isolated QA bundle and synthetic playback)
+- 1.0.1 ARM64 candidate launched from mounted DMG; no stable app or real profile replaced. Synthetic GUI started with 2 channels and refreshed to 3, then 4; preserved selected channel/favorite and displayed diff counts.
+- Two loaded EPG sources, four programmes, current/next and timeline visible. A deliberately malformed HTTP source failed while its prior cache and other source remained visible.
+- Real libmpv playback of local synthetic H.264/AAC and HEVC with VideoToolbox-copy; player diagnostics reported 640×360, 25fps / approximately 24.8fps. Aspect ratio 4:3 visually changed; player-only fullscreen hid side panels and Escape restored the ordinary layout.
+- Controlled 23-second loopback transport interruption: HEVC entered buffering; after transport resumed, playback and rendered frames returned without manual retry. This is not system-wide physical network interruption or sleep/resume.
+- Actual installed Apple speech processor and translation: after the owner permitted QA speech/audio access, a synthetic Japanese TTS video returned recognition success, translation success and Japanese/Korean simultaneous overlay. Returning from Settings restored video; disabling captions and changing to silent HEVC cleared previous text. No real user stream recorded.
+- Korean, English, Japanese and adaptive light/dark major screens inspected. Stale translated refresh status on language switch and localized date environment corrected in final source; accessibility strings supplied by SF Symbols may still use the OS language.
+- Latest updater: strict stable versions, opt-in daily check, public fixed GitHub endpoint, SHA256SUMS and release API digests, bounded streaming, verification before manual DMG opening. Standalone actual network probe: current 1.0.1 vs latest 1.0.0 did not offer downgrade; downloaded real v1.0.0 34,238,300-byte DMG via GitHub CDN and SHA-256 verified; rehash of on-disk file succeeded. Cancellation at 16,375 bytes returned cancellation and left zero partial files. No install/open was performed by the probe.
+- Integrated Mac run with updater: 72/72 passed (Core36, EPG12, Player6, Caption18). Original runtime's 65 tests also passed. Linux baseline 2d31112: 62/62 on Debian 13.7 x86_64, verified official Swift 6.4.2; 10,000 channels 2.57s; final updater Linux rerun pending.
+
+## Explicit limitations / blockers
+- macOS 27.2 M1 physical verification only. Homebrew libmpv linkage warns it was built for macOS 27.2; 26.x compatibility cannot be claimed from the app deployment target. Native dependency minimum-OS rebuild and test remain required.
+- Full live broadcast protocol/codec matrix, forced hardware decode failure, physical network disconnect, real sleep/wake, long-duration leak test and physical 26.x device remain open; no notarization. Need exact corresponding native archive for final distribution.
+- Legacy Python formats, source priority/reordering and mini-player are residual parity gaps. No stable release or installation over 1.0.0 until critical gates pass.

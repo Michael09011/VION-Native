@@ -28,7 +28,7 @@ public struct VIONCard<Content:View>:View {
 }
 public struct Brand: View {
     public init(){}
-    public var body:some View{HStack(spacing:8){Text("V").font(.system(size:20,weight:.black)).frame(width:32,height:32).background(VIONTheme.gradient,in:RoundedRectangle(cornerRadius:8));VStack(alignment:.leading,spacing:1){Text("VION").font(.system(size:19,weight:.bold));Text("Watch beyond.").font(.caption2).foregroundStyle(VIONTheme.muted)}}.foregroundStyle(VIONTheme.text)}
+    public var body:some View{HStack(spacing:8){Text("V").font(.system(size:20,weight:.black)).foregroundStyle(.white).frame(width:32,height:32).background(VIONTheme.gradient,in:RoundedRectangle(cornerRadius:8));VStack(alignment:.leading,spacing:1){Text("VION").font(.system(size:19,weight:.bold));Text("Watch beyond.").font(.caption2).foregroundStyle(VIONTheme.muted)}}.foregroundStyle(VIONTheme.text)}
 }
 public struct L10n:Sendable {
     public var language:String
@@ -38,6 +38,32 @@ public struct L10n:Sendable {
         return Self.translations[key]?[index] ?? key
     }
     private static let translations:[String:[String]]=[
+            "updateTitle":["앱 업데이트", "App updates", "アプリの更新"],
+            "updateInstalled":["설치 버전", "Installed version", "インストール済みバージョン"],
+            "updateAutomatic":["하루 한 번 자동 확인", "Automatically check daily", "毎日自動で確認"],
+            "updatePrivacy":["GitHub 공개 릴리즈 정보만 확인하며 자동 다운로드나 설치는 하지 않아요.", "Checks public GitHub releases only; never automatically downloads or installs.", "GitHubの公開リリース情報のみ確認し、自動ダウンロードやインストールは行いません。"],
+            "updateIdle":["업데이트 확인 가능", "Ready to check", "更新を確認できます"],
+            "updateChecking":["정식 릴리즈 확인 중", "Checking stable releases", "正式リリースを確認中"],
+            "updateCurrent":["최신 버전 사용 중", "No newer stable version", "新しい正式版はありません"],
+            "updateAvailable":["새 정식 버전 사용 가능", "New stable version available", "新しい正式版があります"],
+            "updateCancelled":["취소됨", "Cancelled", "キャンセル済み"],
+            "updateCheckFailed":["업데이트 확인 실패 · 연결 또는 릴리즈 무결성 확인 필요", "Update check failed · check connection or release integrity", "更新の確認に失敗しました。接続またはリリースの整合性を確認してください。"],
+            "updateDownloadFailed":["다운로드 또는 SHA-256 검증 실패", "Download or SHA-256 verification failed", "ダウンロードまたはSHA-256検証に失敗しました"],
+            "updateDownloading":["다운로드 중", "Downloading", "ダウンロード中"],
+            "updateVerified":["SHA-256 검증 완료", "SHA-256 verified", "SHA-256検証完了"],
+            "updateRechecking":["다시 무결성 확인 중", "Rechecking integrity", "整合性を再確認中"],
+            "updateOpened":["DMG 열기 요청 완료", "DMG open requested", "DMGを開くよう要求しました"],
+            "updateOpenFailed":["DMG 열기 실패", "Could not open DMG", "DMGを開けませんでした"],
+            "updateCheck":["업데이트 확인", "Check for updates", "更新を確認"],
+            "updateLastCheck":["마지막 확인", "Last check", "最終確認"],
+            "updateNotes":["릴리즈 노트", "Release notes", "リリースノート"],
+            "updateSize":["다운로드 크기", "Download size", "ダウンロードサイズ"],
+            "updateDownload":["검증 가능한 DMG 다운로드", "Download verifiable DMG", "検証可能なDMGをダウンロード"],
+            "updateOpen":["검증된 DMG 열기", "Open verified DMG", "検証済みDMGを開く"],
+            "updateInstallHelp":["설치는 직접 진행해 주세요. macOS 보안 정책을 우회하지 않습니다.", "Install manually. macOS security policy is not bypassed.", "手動でインストールしてください。macOSのセキュリティポリシーは回避しません。"],
+            "updatePhase_manifest":["체크섬 확인", "Verifying checksum manifest", "チェックサムを確認"],
+            "updatePhase_installer":["DMG 다운로드", "Downloading DMG", "DMGをダウンロード"],
+            "updatePhase_verifying":["SHA-256 검증", "Verifying SHA-256", "SHA-256検証"],
             "headerHostChanged":["방송 주소의 호스트가 변경됐어. 저장된 수동 헤더는 확인 후 저장해야 다시 사용돼.","The stream host changed. Review and save custom headers before they are used again.","配信先のホストが変わりました。カスタムヘッダーは確認して保存すると再利用されます。"],
             "cacheLogos":["채널 로고 캐시", "Channel logo cache", "チャンネルロゴキャッシュ"],
             "cacheThumbnails":["미리보기 캐시", "Preview cache", "プレビューキャッシュ"],
