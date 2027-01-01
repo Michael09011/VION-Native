@@ -8,3 +8,6 @@
 7. hdiutil verify and codesign --verify --deep --strict; test on M1 with no system Homebrew lib path required by the packaged app. Keep local only until GPL/LGPL corresponding sources and notices confirmed.
 
 Linux: Swift 6+; zlib development headers, SQLite runtime, Python3 for synthetic fixture only. scripts/test.sh. No GUI/Apple API runtime on Linux.
+
+## Translation assets when the GUI reports not installed
+If the installed-source CLI probe succeeds but the actual VION app reports missing models, check the macOS System Settings → General → Language & Region → Translation Languages panel. On the owner's macOS 27.2, Japanese and Korean both initially displayed Download despite the earlier standalone API probe reporting installed. Triggering the Japanese download from System Settings started both language assets; both subsequently displayed Remove, and the existing VION alpha.7 window showed Translation model ready. System-wide On-Device Mode was not changed. Actual broadcast translation remains a separate validation. [Apple support](https://support.apple.com/en-sg/guide/mac-help/mchldd8b3c15/mac).
