@@ -14,7 +14,7 @@ echo "macOS SDK $sdk: $(xcrun --sdk macosx --show-sdk-path)"
 [[ "${sdk%%.*}" -ge 26 ]] || { echo "macOS 26+ SDK required."; exit 1; }
 command -v brew >/dev/null
 command -v pkg-config >/dev/null
-export PKG_CONFIG_PATH="$(brew --prefix mpv)/lib/pkgconfig:${PKG_CONFIG_PATH:-}"
+source scripts/macos-pkgconfig.sh
 pkg-config --modversion mpv
 command -v codesign >/dev/null
 command -v hdiutil >/dev/null

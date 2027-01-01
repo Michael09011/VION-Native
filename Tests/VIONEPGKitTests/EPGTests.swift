@@ -1,22 +1,23 @@
-import XCTest
+import Testing
+import Foundation
 import VIONCore
 @testable import VIONEPGKit
-final class EPGTests:XCTestCase {
+struct EPGTests {
     let xml="""
     <tv><channel id="tbs"><display-name>TBS HD</display-name><display-name>TBSテレビ</display-name></channel>
     <programme channel="tbs" start="20270101120000 +0900" stop="20270101130000 +0900"><title lang="en">News</title><title lang="ja">ニュース</title><title lang="ko">뉴스</title><desc>Demo</desc></programme>
     <programme channel="bogus" start="20270101120000 +0900" stop="20270101130000 +0900"><title>Ignored</title></programme></tv>
     """
-    func testProgramme()throws{
-        let g=try XMLTV.parse(Data(xml.utf8));XCTAssertEqual(g.programmes.count,1)
+    @Test func testProgramme()throws{
+        let g=try XMLTV.parse(Data(xml.utf8));#expect(g.programmes.count == 1)
         let ch=Channel(name:"TBS",url:"https://example.invalid/tbs",tvgID:"tbs")
         let now=XMLTV.timestamp("20270101123000 +0900")!
-        XCTAssertEqual(g.current(ch,at:now)?.title(language:"ko"),"뉴스")
-        XCTAssertEqual(g.current(ch,at:now)?.title(language:"ja"),"ニュース")
-        XCTAssertEqual(g.current(ch,at:now)?.title(language:"en"),"News")
-        XCTAssertEqual(g.current(ch,at:now)!.progress(at:now),0.5,accuracy:0.001)
+        #expect(g.current(ch,at:now)?.title(language:"ko") == "뉴스")
+        #expect(g.current(ch,at:now)?.title(language:"ja") == "ニュース")
+        #expect(g.current(ch,at:now)?.title(language:"en") == "News")
+        #expect(abs((g.current(ch,at:now)!.progress(at:now)) - (0.5)) <= 0.001)
     }
-    func testAmbiguous()throws{let g=Guide(stations:["a":["News"],"b":["NEWS HD"]]);XCTAssertNil(g.resolve(.init(name:"News",url:"")));var copy=g;copy.mapping["c"]="b";XCTAssertEqual(copy.resolve(.init(id:"c",name:"News",url:"")),"b")}
-    func testDTD(){XCTAssertThrowsError(try XMLTV.parse(Data("<!DOCTYPE tv [<!ENTITY data SYSTEM 'file:///etc/passwd'>]><tv>&data;</tv>".utf8)))}
-    func testTimezone(){XCTAssertEqual(XMLTV.timestamp("20270101120000 +0900"),XMLTV.timestamp("20270101030000 Z"));XCTAssertNil(XMLTV.timestamp("bad"))}
+    @Test func testAmbiguous()throws{let g=Guide(stations:["a":["News"],"b":["NEWS HD"]]);#expect(g.resolve(.init(name:"News",url:"")) == nil);var copy=g;copy.mapping["c"]="b";#expect(copy.resolve(.init(id:"c",name:"News",url:"")) == "b")}
+    @Test func testDTD(){#expect(throws: (any Error).self) { _ = try XMLTV.parse(Data("<!DOCTYPE tv [<!ENTITY data SYSTEM 'file:///etc/passwd'>]><tv>&data;</tv>".utf8)) }}
+    @Test func testTimezone(){#expect(XMLTV.timestamp("20270101120000 +0900") == XMLTV.timestamp("20270101030000 Z"));#expect(XMLTV.timestamp("bad") == nil)}
 }

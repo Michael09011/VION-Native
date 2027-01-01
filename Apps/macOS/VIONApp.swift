@@ -30,13 +30,13 @@ import VIONMacPlayback
     init(){
         root=FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("VIONNative",isDirectory:true)
         profile=ProfileStore(url:root.appendingPathComponent("library.json"),secrets:KeychainSecrets())
-        do{library=try profile.load()}catch{profileReadable=false;error="Profile could not be read. Saving disabled to preserve existing data."}
-        do{let guideURL=root.appendingPathComponent("guide.json");if FileManager.default.fileExists(atPath:guideURL.path){guide=try JSONDecoder().decode(Guide.self,from:BoundedData.read(guideURL,limit:128*1024*1024))}}catch{guideReadable=false;error="Guide could not be read. Saving disabled."}
+        do{library=try profile.load()}catch{profileReadable=false;self.error="Profile could not be read. Saving disabled to preserve existing data."}
+        do{let guideURL=root.appendingPathComponent("guide.json");if FileManager.default.fileExists(atPath:guideURL.path){guide=try JSONDecoder().decode(Guide.self,from:BoundedData.read(guideURL,limit:128*1024*1024))}}catch{guideReadable=false;self.error="Guide could not be read. Saving disabled."}
         engine.setVolume(library.volume);engine.setDecoder(library.decoder);engine.reconnect=library.reconnect
         engine.onPlaying={[weak self] ch in guard let self else{return};self.library.changeChannel(ch.id){$0.watched=Date()};self.save();if self.captionEnabled && !self.captions.running{self.startCaptions()}}
     }
     func save(){guard profileReadable else{return};do{try profile.save(library)}catch{self.error="Unable to save profile. Existing file preserved; check Keychain."}}
-    func saveGuide(){guard guideReadable else{return};do{try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);let u=root.appendingPathComponent("guide.json");try JSONEncoder().encode(guide).write(to:u,options:.atomic);try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:u.path)}catch{error="Unable to save guide"}}
+    func saveGuide(){guard guideReadable else{return};do{try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700]);let u=root.appendingPathComponent("guide.json");try JSONEncoder().encode(guide).write(to:u,options:.atomic);try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:u.path)}catch{self.error="Unable to save guide"}}
     func add(_ playlist:Playlist){library.playlists.append(playlist);sourceID=playlist.id;route="all";save()}
     func importFile(_ url:URL,epg:Bool){
         let scope=url.startAccessingSecurityScopedResource()
@@ -88,11 +88,35 @@ import VIONMacPlayback
         .defaultSize(width:1440,height:850)
     }
 }
+@MainActor private final class RootViewState: ObservableObject {
+    @Published var left: Bool = true
+    @Published var right: Bool = true
+    @Published var showGuide: Bool = false
+    @Published var importFile: Bool = false
+    @Published var importEPG: Bool = false
+    @Published var urlSheet: Bool = false
+    @Published var direct: Bool = false
+    @Published var url: String = ""
+    @Published var name: String = ""
+    @Published var renameID: String? = nil
+    @Published var renameName: String = ""
+    @Published var deleteID: String? = nil
+}
 struct RootView:View {
     @ObservedObject var m:VIONModel;@ObservedObject var engine:MPVEngine;@ObservedObject var captions:AppleCaptionController
-    @State private var left=true;@State private var right=true;@State private var showGuide=false
-    @State private var importFile=false;@State private var importEPG=false;@State private var urlSheet=false;@State private var direct=false
-    @State private var url="";@State private var name="";@State private var renameID:String?;@State private var renameName="";@State private var deleteID:String?
+    @StateObject private var ui = RootViewState()
+    private var left: Bool { get { ui.left } nonmutating set { ui.left = newValue } }
+    private var right: Bool { get { ui.right } nonmutating set { ui.right = newValue } }
+    private var showGuide: Bool { get { ui.showGuide } nonmutating set { ui.showGuide = newValue } }
+    private var importFile: Bool { get { ui.importFile } nonmutating set { ui.importFile = newValue } }
+    private var importEPG: Bool { get { ui.importEPG } nonmutating set { ui.importEPG = newValue } }
+    private var urlSheet: Bool { get { ui.urlSheet } nonmutating set { ui.urlSheet = newValue } }
+    private var direct: Bool { get { ui.direct } nonmutating set { ui.direct = newValue } }
+    private var url: String { get { ui.url } nonmutating set { ui.url = newValue } }
+    private var name: String { get { ui.name } nonmutating set { ui.name = newValue } }
+    private var renameID: String? { get { ui.renameID } nonmutating set { ui.renameID = newValue } }
+    private var renameName: String { get { ui.renameName } nonmutating set { ui.renameName = newValue } }
+    private var deleteID: String? { get { ui.deleteID } nonmutating set { ui.deleteID = newValue } }
     private var l:L10n{m.l}
     var body:some View{
         HStack(spacing:0){
@@ -101,10 +125,10 @@ struct RootView:View {
             if right {rightPanel.frame(minWidth:245,idealWidth:275,maxWidth:305).padding(.trailing,12).padding(.vertical,12)}
         }.background(VIONTheme.background).foregroundStyle(VIONTheme.text)
         .animation(.easeInOut(duration:0.18),value:left).animation(.easeInOut(duration:0.18),value:right)
-        .fileImporter(isPresented:$importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
-        .sheet(isPresented:$urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$name);TextField(l.t("url"),text:$url);if !importEPG{Toggle(l.t("direct"),isOn:$direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
+        .fileImporter(isPresented:$ui.importFile,allowedContentTypes:[.data,.xml,.plainText,.json]){result in if case .success(let url)=result{m.importFile(url,epg:importEPG)}}
+        .sheet(isPresented:$ui.urlSheet){VStack(alignment:.leading,spacing:16){Text(importEPG ? l.t("epgURL"):l.t("addURL")).font(.title2.bold());TextField(l.t("name"),text:$ui.name);TextField(l.t("url"),text:$ui.url);if !importEPG{Toggle(l.t("direct"),isOn:$ui.direct)};HStack{Spacer();Button(l.t("cancel")){urlSheet=false};Button(l.t("save")){m.importURL(url,name:name,epg:importEPG,direct:direct);urlSheet=false;url="";name="";direct=false}.buttonStyle(.borderedProminent)}}.padding(28).frame(width:450)}
         .alert("VION",isPresented:Binding(get:{m.error != nil},set:{if !$0{m.error=nil}})){Button("OK"){m.error=nil}} message:{Text(m.error ?? "")}
-        .alert(l.t("rename"),isPresented:Binding(get:{renameID != nil},set:{if !$0{renameID=nil}})){TextField(l.t("name"),text:$renameName);Button(l.t("save")){if let id=renameID,let i=m.library.playlists.firstIndex(where:{$0.id==id}),!renameName.isEmpty{m.library.playlists[i].name=renameName;m.save()};renameID=nil};Button(l.t("cancel"),role:.cancel){renameID=nil}}
+        .alert(l.t("rename"),isPresented:Binding(get:{renameID != nil},set:{if !$0{renameID=nil}})){TextField(l.t("name"),text:$ui.renameName);Button(l.t("save")){if let id=renameID,let i=m.library.playlists.firstIndex(where:{$0.id==id}),!renameName.isEmpty{m.library.playlists[i].name=renameName;m.save()};renameID=nil};Button(l.t("cancel"),role:.cancel){renameID=nil}}
         .confirmationDialog(l.t("remove"),isPresented:Binding(get:{deleteID != nil},set:{if !$0{deleteID=nil}})){Button(l.t("remove"),role:.destructive){if let id=deleteID{m.library.playlists.removeAll{$0.id==id};if m.sourceID==id{m.sourceID=nil};m.save()};deleteID=nil};Button(l.t("cancel"),role:.cancel){deleteID=nil}}
     }
     private func nav(_ key:String,_ icon:String)->some View{
@@ -179,7 +203,7 @@ struct RootView:View {
         VIONCard{VStack(alignment:.leading,spacing:13){
             if let c=engine.channel {HStack{Logo(ch:c,size:42);VStack(alignment:.leading){Text(c.name).font(.headline);Text(l.t(engine.state.rawValue)).font(.caption).foregroundStyle(engine.state == .playing ? VIONTheme.normal:VIONTheme.muted)};Spacer();Button{m.favorite(c)}label:{Image(systemName:m.library.channels.first{$0.id==c.id}?.favorite==true ? "star.fill":"star")}.buttonStyle(.plain)}}
             else{HStack{Image(systemName:"tv");Text(l.t("select")).font(.headline)}}
-            Picker("",selection:$showGuide){Text(l.t("channelList")).tag(false);Text("EPG").tag(true)}.pickerStyle(.segmented)
+            Picker("",selection:$ui.showGuide){Text(l.t("channelList")).tag(false);Text("EPG").tag(true)}.pickerStyle(.segmented)
             if showGuide,let channel=engine.channel{schedule(m.guide.schedule(channel,from:Date(),to:Date().addingTimeInterval(86400)))}
             else{HStack{
                 Picker(l.t("category"),selection:$m.category){Text(l.t("any")).tag("");ForEach(Array(Set(m.library.channels.map(\.category).filter{ !$0.isEmpty })).sorted(),id:\.self){Text($0).tag($0)}}.labelsHidden()

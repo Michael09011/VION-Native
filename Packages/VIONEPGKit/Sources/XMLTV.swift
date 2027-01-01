@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import Foundation
+#if canImport(FoundationXML)
 import FoundationXML
+#endif
 import VIONCore
 public struct EPGText: Codable, Hashable, Sendable {public var lang:String;public var text:String;public init(_ lang:String,_ text:String){self.lang=lang;self.text=text}}
 public struct Programme: Codable, Hashable, Sendable, Identifiable {

@@ -1,5 +1,5 @@
 # Build and validation (user ARM64 Mac only)
-1. Check Swift 6, CLT, macOS 26+ SDK and Apple Silicon: scripts/check-env.sh. Full Xcode is not assumed; if CLT SDK cannot compile Speech/Translation/FoundationModels, report precise SDK error.
+1. Check Swift 6, CLT, macOS 26+ SDK and Apple Silicon: scripts/check-env.sh. Full Xcode is not needed for tested Swift 6.4.2 CLT/macOS 27.2. Swift Testing uses the installed CLT macro plugin instead of unavailable XCTest; a bundled Homebrew dependency may require newer macOS than the source target.
 2. With permission for ordinary free dependency installation: scripts/setup.sh. No sudo, no GitHub Actions.
 3. scripts/test.sh (synthetic migration, parsing, captions, retries). scripts/build.sh (native app).
 4. scripts/package.sh (local evaluation DMG and SHA-256; no redistribution before source/license audit). Application bundle is separately named and uses a separate data location; don't replace stable VION.

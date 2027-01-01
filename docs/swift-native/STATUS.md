@@ -6,11 +6,11 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 | Swift 6.4.2 Linux | 20 XCTest cases passed across Core (10), EPG (4), Caption (4), Player (2), synthetic fixtures only. |
 | M3U/JSON/XMLTV | Parser, limits, HLS distinction, categories, multilingual programmes, local/HTTP import, synthetic test pass. No real user's playlist used. |
 | Legacy migration | Read-only SQLite transaction, synthetic database passed. No user profile touched. Not all source headers/preferences migrated; no sync back. |
-| UI | SwiftUI/AppKit native dashboard, sidebar, guide/list, controls, actual-data cards, three language labels. Source syntax parsed only. No macOS visual verification. Partial localization, no real stream thumbnails in dashboard. |
-| Playback | C bridge direct libmpv GL render and commands, VideoToolbox configuration, diagnostics. C syntax checked against official public headers. Native link/playback/HW fallback not verified. Retry policy unit-tested; numeric HTTP retry partial, 429 pauses to avoid disregarding server Retry-After. Frame-stall detection core only, not connected to playback. |
-| Caption | Bounded pipeline/export tests pass; app-process CoreAudio tap, Speech, Translation and Foundation Models implemented as macOS-only sources pending SDK compile/real device. No microphone, global capture or external AI. |
+| UI | SwiftUI/AppKit native dashboard, sidebar, guide/list, controls, actual-data cards, three language labels. macOS 27.2 ARM64 SwiftUI app compiled and real home window observed. Partial localization, no real stream thumbnails in dashboard. |
+| Playback | C bridge direct libmpv GL render and commands, VideoToolbox configuration, diagnostics. C syntax checked against official public headers. Native linking and launch verified; actual playback/HW fallback not verified. Retry policy unit-tested; numeric HTTP retry partial, 429 pauses to avoid disregarding server Retry-After. Frame-stall detection core only, not connected to playback. |
+| Caption | Bounded pipeline/export tests pass; app-process CoreAudio tap, Speech, Translation and Foundation Models implemented as macOS-only sources compile with the actual macOS 27.2 SDK; capture, speech, translation and language model runtime remain unverified. No microphone, global capture or external AI. |
 | Missing / partial | Playlist refresh/edit beyond rename/remove, complete legacy settings/headers, programme search, auto-hide controls, full per-language error localization, caption color/position, model pair download UI, source refresh, stream-to-audio/latency/CPU/RAM measurement, complete 60fps and protocol regression, ScreenCaptureKit fallback. |
-| Packaging | Scripts supplied and bash syntax checked; native app/DMG not generated. Exact binary corresponding-source review required before redistribution. |
+| Packaging | ARM64 app and local DMG generated; ad-hoc codesign deep/strict and hdiutil verify passed. 50 native dylibs relocated. Exact binary corresponding-source review required before redistribution. |
 
 ## Architecture
 - VIONCore: playlist, profile (Keychain for flagged sensitive endpoints), bounded network/file input, legacy SQLite.
@@ -20,3 +20,10 @@ Original public VION stable base: Michael09011/VION commit c70015833dc76428a7c01
 - VIONCaptionKit: independent caption timeline, exports and macOS-only Apple implementation.
 - VIONDesignSystem / Apps/macOS: SwiftUI, AppKit, tokenized styles. User reference colors, real channel/EPG content only.
 - Original library separate from native Application Support/VIONNative. No fixture secrets, streams or user media in source. 
+
+## Owner M1 validation — 2027-01-01
+- Apple Swift 6.4.2 and CLT/macOS 27.2 SDK without full Xcode. macOS 27.2 ARM64 build and real Korean UI home launch successful; no imported real playlist or audio permission used.
+- 20/20 Swift Testing cases passed (10 Core, 4 EPG, 4 Caption, 2 Player). Original Linux XCTest 20 passed earlier; migrated suite remains to be rerun on Linux.
+- Release executable 2,318,728 bytes; 50 bundled dylibs; app approximately 66 MB on disk; DMG 31,050,272 bytes. Public SHA-256: `60e36e8b94fa780bb7284abd568b90395ae933c18a1881982d82638edf965faf`.
+- macOS 27.2 Homebrew build warns about linking newer libmpv than source minimum 26.0; this local artifact is for owner's macOS 27.2, not confirmed 26.x compatible.
+- Launch RSS 119,616 KiB and CPU 1.3% at one sample; not playback benchmarks. User data untouched, separate app. Real IPTV playback/decoder/AI caption and compatibility remain unverified. No public distribution, no Actions.
