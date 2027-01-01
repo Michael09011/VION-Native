@@ -26,6 +26,15 @@ if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
 fi
 while IFS= read -r -d '' m; do
   [[ "$(lipo -archs "$m")" == *arm64* ]] || exit 1
+  # Deployment target is a property of every Mach-O, not just Info.plist.
+  # A local evaluation may run on a newer host; a public macOS 26+ bundle may not.
+  minos="$(otool -l "$m" | awk '/cmd LC_BUILD_VERSION/{seen=1;next} seen && /minos /{print $2;seen=0;exit} /cmd LC_VERSION_MIN_MACOSX/{legacy=1;next} legacy && /version /{print $2;exit}')"
+  if [[ -z "$minos" ]] || ! python3 -c 'import sys; p=tuple(map(int,sys.argv[1].split("."))); sys.exit(0 if (p+(0,0,0))[:3] <= (26,0,0) else 1)' "$minos"; then
+    echo "Compatibility warning: $(basename "$m") minimum macOS ${minos:-unknown}, expected <=26.0."
+    if [[ -n "${VION_NATIVE_SOURCE_MATERIALS:-}" ]]; then
+      echo "Public packaging blocked: rebuild compatible native dependencies."; exit 1
+    fi
+  fi
   otool -L "$m" | tail -n +2 | awk '{print $1}' | while read -r dep; do
     case "$dep" in /System/Library/*|/usr/lib/*|@loader_path/*|@executable_path/*) ;; *) echo "Unbundled dependency: $dep"; exit 1;; esac
   done
